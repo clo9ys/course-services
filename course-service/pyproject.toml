@@ -4,12 +4,15 @@ version = "0.1.0"
 description = "Course service description"
 requires-python = ">=3.12"
 dependencies = [
+    "aiosqlite>=0.22.1",
     "alembic>=1.20.0",
     "fastapi>=0.141.1",
+    "httpx2>=2.18.1",
     "pydantic>=2.13.5",
     "pydantic-settings>=2.15.0",
+    "pyjwt>=2.15.1",
     "pyyaml>=6.0.3",
-    "sqlalchemy>=2.1.1",
+    "sqlalchemy[asyncio]>=2.1.1",
     "uvicorn>=0.54.0",
 ]
 
@@ -21,10 +24,9 @@ lint = [
     "pylint>=4.0.9",
     "radon>=6.0.1",
     "ruff>=0.16.9",
+    "types-pyyaml>=6.0.12.20261113",
 ]
 test = [
-    "aiosqlite>=0.22.1",
-    "httpx2>=2.13.1",
     "locust>=2.46.6",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
@@ -37,25 +39,32 @@ testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 addopts = "-ra --cov=src --cov-report=term-missing"
+markers = ["integration: tests that start a real external process"]
 
 [tool.isort]
 profile = "black"
 line_length = 88
 src_paths = ["src", "tests"]
+known_first_party = ["src", "tests"]
+skip = ["tests/integration/unstable_service.py"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-exclude = [".venv"]
+exclude = [".venv", "tests/integration/unstable_service.py"]
 
 [tool.ruff]
 line-length = 88
 target-version = "py312"
 src = ["src", "tests"]
+extend-exclude = ["tests/integration/unstable_service.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src", "tests"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -69,6 +78,23 @@ cc_min = "B"
 show_complexity = true
 average = true
 exclude = "tests/*"
+
+[tool.pylint."messages control"]
+disable = [
+    "missing-module-docstring",
+    "missing-class-docstring",
+    "missing-function-docstring",
+    "too-few-public-methods",
+]
+
+[tool.pylint.design]
+max-args = 8
+max-positional-arguments = 8
+max-attributes = 12
+max-parents = 10
+
+[tool.pylint.similarities]
+min-similarity-lines = 8
 
 [tool.pylint.main]
 extension-pkg-allow-list = ["pydantic"]
