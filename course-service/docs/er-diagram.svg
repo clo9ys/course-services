@@ -1,0 +1,212 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1430 800" width="1430" height="800" font-family="Inter, Helvetica, Arial, sans-serif">
+<style>
+.bg { fill: #ffffff; }
+.table { fill: #ffffff; stroke: #3d4a5c; stroke-width: 1.4; }
+.head { fill: #2f3b4c; }
+.title { fill: #ffffff; font-size: 14px; font-weight: 700; }
+.col { fill: #1f2933; font-size: 12.5px; }
+.pk { fill: #1f2933; font-size: 12.5px; font-weight: 700; text-decoration: underline; }
+.type { fill: #52606d; font-size: 12px; font-family: Menlo, Consolas, monospace; }
+.flag { fill: #9a3412; font-size: 11px; font-weight: 600; }
+.link { fill: none; stroke: #3d4a5c; stroke-width: 1.6; }
+.dashed { stroke-dasharray: 6 4; }
+.card { fill: #1d4ed8; font-size: 13px; font-weight: 700; }
+.note { fill: #52606d; font-size: 12px; }
+.ext { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.4; stroke-dasharray: 6 4; }
+.caption { fill: #1f2933; font-size: 18px; font-weight: 700; }
+</style>
+<rect width="1430" height="800" class="bg"/>
+<text x="30" y="26" class="caption">course-service — ER-диаграмма (миграции 0001 + 0002)</text>
+<path d="M320,81 C355.0,81 355.0,102 390,102" class="link"/><text x="328" y="75" class="card">1</text><text x="382" y="96" class="card" text-anchor="end">N</text>
+<path d="M90,246 L90,360" class="link"/><text x="98" y="262" class="card">1</text><text x="98" y="352" class="card" text-anchor="start">N</text>
+<path d="M680,81 C715.0,81 715.0,102 750,102" class="link"/><text x="688" y="75" class="card">1</text><text x="742" y="96" class="card" text-anchor="end">N</text>
+<path d="M1040,81 C1075.0,81 1075.0,102 1110,102" class="link"/><text x="1048" y="75" class="card">1</text><text x="1102" y="96" class="card" text-anchor="end">0..1</text>
+<path d="M1040,228 C1075.0,228 1075.0,442 1110,442" class="link"/><text x="1048" y="222" class="card">1</text><text x="1102" y="436" class="card" text-anchor="end">N</text>
+<rect x="30" y="40" width="290" height="206" rx="6" class="table"/>
+<rect x="30" y="40" width="290" height="30" rx="6" class="head"/>
+<rect x="30" y="64" width="290" height="6" class="head"/>
+<text x="42" y="60" class="title">courses</text>
+<text x="42" y="86" class="pk">id</text>
+<text x="162" y="86" class="type">UUID</text>
+<text x="310" y="86" class="flag" text-anchor="end">PK</text>
+<text x="42" y="107" class="col">title</text>
+<text x="162" y="107" class="type">VARCHAR(255)</text>
+<text x="42" y="128" class="col">description</text>
+<text x="162" y="128" class="type">VARCHAR(4096)</text>
+<text x="42" y="149" class="col">teacher_id</text>
+<text x="162" y="149" class="type">UUID</text>
+<text x="310" y="149" class="flag" text-anchor="end">IDX</text>
+<text x="42" y="170" class="col">status</text>
+<text x="162" y="170" class="type">VARCHAR(16)</text>
+<text x="42" y="191" class="col">version</text>
+<text x="162" y="191" class="type">INTEGER</text>
+<text x="42" y="212" class="col">created_at</text>
+<text x="162" y="212" class="type">TIMESTAMPTZ</text>
+<text x="42" y="233" class="col">updated_at</text>
+<text x="162" y="233" class="type">TIMESTAMPTZ</text>
+<rect x="30" y="360" width="290" height="101" rx="6" class="table"/>
+<rect x="30" y="360" width="290" height="30" rx="6" class="head"/>
+<rect x="30" y="384" width="290" height="6" class="head"/>
+<text x="42" y="380" class="title">enrollments</text>
+<text x="42" y="406" class="pk">course_id</text>
+<text x="162" y="406" class="type">UUID</text>
+<text x="310" y="406" class="flag" text-anchor="end">PK, FK</text>
+<text x="42" y="427" class="pk">student_id</text>
+<text x="162" y="427" class="type">UUID</text>
+<text x="310" y="427" class="flag" text-anchor="end">PK, IDX</text>
+<text x="42" y="448" class="col">created_at</text>
+<text x="162" y="448" class="type">TIMESTAMPTZ</text>
+<rect x="390" y="40" width="290" height="269" rx="6" class="table"/>
+<rect x="390" y="40" width="290" height="30" rx="6" class="head"/>
+<rect x="390" y="64" width="290" height="6" class="head"/>
+<text x="402" y="60" class="title">assignments</text>
+<text x="402" y="86" class="pk">id</text>
+<text x="522" y="86" class="type">UUID</text>
+<text x="670" y="86" class="flag" text-anchor="end">PK</text>
+<text x="402" y="107" class="col">course_id</text>
+<text x="522" y="107" class="type">UUID</text>
+<text x="670" y="107" class="flag" text-anchor="end">FK, IDX</text>
+<text x="402" y="128" class="col">title</text>
+<text x="522" y="128" class="type">VARCHAR(255)</text>
+<text x="402" y="149" class="col">description</text>
+<text x="522" y="149" class="type">VARCHAR(4096)</text>
+<text x="402" y="170" class="col">attempts_limit</text>
+<text x="522" y="170" class="type">INTEGER</text>
+<text x="670" y="170" class="flag" text-anchor="end">CK 3..10</text>
+<text x="402" y="191" class="col">date_start</text>
+<text x="522" y="191" class="type">DATE</text>
+<text x="402" y="212" class="col">date_end</text>
+<text x="522" y="212" class="type">DATE</text>
+<text x="670" y="212" class="flag" text-anchor="end">CK ≥ start</text>
+<text x="402" y="233" class="col">materials_url</text>
+<text x="522" y="233" class="type">VARCHAR(2048)</text>
+<text x="670" y="233" class="flag" text-anchor="end">NULL</text>
+<text x="402" y="254" class="col">version</text>
+<text x="522" y="254" class="type">INTEGER</text>
+<text x="402" y="275" class="col">created_at</text>
+<text x="522" y="275" class="type">TIMESTAMPTZ</text>
+<text x="402" y="296" class="col">updated_at</text>
+<text x="522" y="296" class="type">TIMESTAMPTZ</text>
+<rect x="750" y="40" width="290" height="269" rx="6" class="table"/>
+<rect x="750" y="40" width="290" height="30" rx="6" class="head"/>
+<rect x="750" y="64" width="290" height="6" class="head"/>
+<text x="762" y="60" class="title">submissions</text>
+<text x="762" y="86" class="pk">id</text>
+<text x="882" y="86" class="type">UUID</text>
+<text x="1030" y="86" class="flag" text-anchor="end">PK</text>
+<text x="762" y="107" class="col">assignment_id</text>
+<text x="882" y="107" class="type">UUID</text>
+<text x="1030" y="107" class="flag" text-anchor="end">FK, UQ¹</text>
+<text x="762" y="128" class="col">student_id</text>
+<text x="882" y="128" class="type">UUID</text>
+<text x="1030" y="128" class="flag" text-anchor="end">UQ¹, IDX</text>
+<text x="762" y="149" class="col">attempt</text>
+<text x="882" y="149" class="type">INTEGER</text>
+<text x="1030" y="149" class="flag" text-anchor="end">UQ¹</text>
+<text x="762" y="170" class="col">repository_url</text>
+<text x="882" y="170" class="type">VARCHAR(2048)</text>
+<text x="762" y="191" class="col">status</text>
+<text x="882" y="191" class="type">VARCHAR(16)</text>
+<text x="762" y="212" class="col">artifacts_url</text>
+<text x="882" y="212" class="type">VARCHAR(2048)</text>
+<text x="1030" y="212" class="flag" text-anchor="end">NULL</text>
+<text x="762" y="233" class="col">submitted_at</text>
+<text x="882" y="233" class="type">TIMESTAMPTZ</text>
+<text x="762" y="254" class="col">version</text>
+<text x="882" y="254" class="type">INTEGER</text>
+<text x="762" y="275" class="col">created_at</text>
+<text x="882" y="275" class="type">TIMESTAMPTZ</text>
+<text x="762" y="296" class="col">updated_at</text>
+<text x="882" y="296" class="type">TIMESTAMPTZ</text>
+<rect x="1110" y="40" width="290" height="227" rx="6" class="table"/>
+<rect x="1110" y="40" width="290" height="30" rx="6" class="head"/>
+<rect x="1110" y="64" width="290" height="6" class="head"/>
+<text x="1122" y="60" class="title">reviews</text>
+<text x="1122" y="86" class="pk">id</text>
+<text x="1242" y="86" class="type">UUID</text>
+<text x="1390" y="86" class="flag" text-anchor="end">PK</text>
+<text x="1122" y="107" class="col">submission_id</text>
+<text x="1242" y="107" class="type">UUID</text>
+<text x="1390" y="107" class="flag" text-anchor="end">FK, UQ</text>
+<text x="1122" y="128" class="col">type</text>
+<text x="1242" y="128" class="type">VARCHAR(16)</text>
+<text x="1122" y="149" class="col">mark</text>
+<text x="1242" y="149" class="type">FLOAT</text>
+<text x="1390" y="149" class="flag" text-anchor="end">CK 0..10</text>
+<text x="1122" y="170" class="col">status</text>
+<text x="1242" y="170" class="type">VARCHAR(16)</text>
+<text x="1122" y="191" class="col">feedback</text>
+<text x="1242" y="191" class="type">VARCHAR(4096)</text>
+<text x="1122" y="212" class="col">version</text>
+<text x="1242" y="212" class="type">INTEGER</text>
+<text x="1122" y="233" class="col">created_at</text>
+<text x="1242" y="233" class="type">TIMESTAMPTZ</text>
+<text x="1122" y="254" class="col">updated_at</text>
+<text x="1242" y="254" class="type">TIMESTAMPTZ</text>
+<rect x="1110" y="380" width="290" height="143" rx="6" class="table"/>
+<rect x="1110" y="380" width="290" height="30" rx="6" class="head"/>
+<rect x="1110" y="404" width="290" height="6" class="head"/>
+<text x="1122" y="400" class="title">artifacts</text>
+<text x="1122" y="426" class="pk">id</text>
+<text x="1242" y="426" class="type">UUID</text>
+<text x="1390" y="426" class="flag" text-anchor="end">PK</text>
+<text x="1122" y="447" class="col">submission_id</text>
+<text x="1242" y="447" class="type">UUID</text>
+<text x="1390" y="447" class="flag" text-anchor="end">FK, IDX</text>
+<text x="1122" y="468" class="col">name</text>
+<text x="1242" y="468" class="type">VARCHAR(255)</text>
+<text x="1122" y="489" class="col">url</text>
+<text x="1242" y="489" class="type">VARCHAR(2048)</text>
+<text x="1122" y="510" class="col">created_at</text>
+<text x="1242" y="510" class="type">TIMESTAMPTZ</text>
+<rect x="390" y="420" width="290" height="206" rx="6" class="table"/>
+<rect x="390" y="420" width="290" height="30" rx="6" class="head"/>
+<rect x="390" y="444" width="290" height="6" class="head"/>
+<text x="402" y="440" class="title">outbox_messages</text>
+<text x="402" y="466" class="pk">id</text>
+<text x="522" y="466" class="type">UUID</text>
+<text x="670" y="466" class="flag" text-anchor="end">PK</text>
+<text x="402" y="487" class="col">topic</text>
+<text x="522" y="487" class="type">VARCHAR(100)</text>
+<text x="402" y="508" class="col">payload</text>
+<text x="522" y="508" class="type">JSON</text>
+<text x="402" y="529" class="col">attempts</text>
+<text x="522" y="529" class="type">INTEGER</text>
+<text x="402" y="550" class="col">next_attempt_at</text>
+<text x="522" y="550" class="type">TIMESTAMPTZ</text>
+<text x="670" y="550" class="flag" text-anchor="end">IDX²</text>
+<text x="402" y="571" class="col">processed_at</text>
+<text x="522" y="571" class="type">TIMESTAMPTZ</text>
+<text x="670" y="571" class="flag" text-anchor="end">NULL, IDX²</text>
+<text x="402" y="592" class="col">last_error</text>
+<text x="522" y="592" class="type">TEXT</text>
+<text x="670" y="592" class="flag" text-anchor="end">NULL</text>
+<text x="402" y="613" class="col">created_at</text>
+<text x="522" y="613" class="type">TIMESTAMPTZ</text>
+<rect x="750" y="420" width="290" height="101" rx="6" class="table"/>
+<rect x="750" y="420" width="290" height="30" rx="6" class="head"/>
+<rect x="750" y="444" width="290" height="6" class="head"/>
+<text x="762" y="440" class="title">inbox_events</text>
+<text x="762" y="466" class="pk">event_id</text>
+<text x="882" y="466" class="type">VARCHAR(100)</text>
+<text x="1030" y="466" class="flag" text-anchor="end">PK</text>
+<text x="762" y="487" class="col">source</text>
+<text x="882" y="487" class="type">VARCHAR(50)</text>
+<text x="762" y="508" class="col">received_at</text>
+<text x="882" y="508" class="type">TIMESTAMPTZ</text>
+<rect x="30" y="500" width="290" height="120" rx="6" class="ext"/>
+<text x="42" y="522" class="title" style="fill:#334155">User (внешний, JWT)</text>
+<text x="42" y="546" class="note">sub → courses.teacher_id</text>
+<text x="42" y="566" class="note">sub → enrollments.student_id</text>
+<text x="42" y="586" class="note">sub → submissions.student_id</text>
+<text x="42" y="606" class="note">Таблицы нет: пользователи живут в IdP</text>
+<path d="M175.0,500 L175.0,461" class="link dashed"/>
+<text x="183.0" y="494" class="card">1</text>
+<text x="183.0" y="477" class="card">N</text>
+<text x="30" y="700" class="note">courses N : M students — через enrollments (составной PK course_id + student_id)</text>
+<text x="30" y="720" class="note">¹ UNIQUE (assignment_id, student_id, attempt) — защита лимита попыток от гонок</text>
+<text x="30" y="740" class="note">² ix_outbox_messages_due (processed_at, next_attempt_at) — выборка relay</text>
+<text x="30" y="760" class="note">version — оптимистичная блокировка (version_id_col), FK с ON DELETE CASCADE, сплошная линия = FK, пунктир = логическая связь</text>
+<text x="390" y="646" class="note">Transactional Outbox: пишется в одной транзакции с submissions</text>
+<text x="750" y="541" class="note">Inbox: дедупликация вебхуков по event_id</text>
+</svg>
