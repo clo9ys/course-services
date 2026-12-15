@@ -1,5 +1,5 @@
 from src.web.schemas import ServiceInfo
 
 
-def get_service_info():
+def get_service_info() -> ServiceInfo:
     return ServiceInfo()

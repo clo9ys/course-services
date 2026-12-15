@@ -31,6 +31,8 @@ tags:
     description: Отправка решений и их артефакты
   - name: Reviews
     description: Проверка решений и оценки
+  - name: Webhooks
+    description: Уведомления от внешних сервисов
 
 security:
   - bearerAuth: []
@@ -598,6 +600,53 @@ paths:
         "422":
           $ref: "#/components/responses/ValidationError"
 
+  # ---------------------------------------------------------------- Webhooks
+  /api/v1/webhooks/code-coordinator:
+    post:
+      tags: [Webhooks]
+      summary: Результат проверки от code-coordinator
+      description: |
+        Вызывается сервисом code-coordinator. Вместо JWT запрос подписан HMAC-SHA256:
+        `X-Signature = sha256=hex(HMAC(secret, X-Signature-Timestamp + "." + body))`.
+        Повторная доставка того же `event_id` не меняет данные и возвращает `duplicate`.
+      x-roles: []
+      security: []
+      parameters:
+        - name: X-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+            example: sha256=5d41402abc4b2a76b9719d911017c592
+        - name: X-Signature-Timestamp
+          in: header
+          required: true
+          description: Unix-время отправки, допустимое отклонение 5 минут
+          schema:
+            type: string
+            example: "1765843200"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckFinishedEvent"
+      responses:
+        "200":
+          description: Событие обработано или уже было обработано раньше
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookAck"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1103,6 +1152,48 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    CheckArtifact:
+      type: object
+      required: [name, url]
+      properties:
+        name:
+          type: string
+          example: pytest.xml
+        url:
+          type: string
+          example: https://ci.example.com/a/pytest.xml
+
+    CheckFinishedEvent:
+      type: object
+      required: [event_id, external_id, result]
+      properties:
+        event_id:
+          type: string
+          maxLength: 100
+        external_id:
+          type: string
+          format: uuid
+          description: Идентификатор сдачи
+        result:
+          type: string
+          enum: [passed, failed, error]
+          description: passed/failed — проверка прошла, error — проверку провести не удалось
+        report_url:
+          type: string
+          nullable: true
+        artifacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/CheckArtifact"
+
+    WebhookAck:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [processed, duplicate]
 
   responses:
     Unauthorized:

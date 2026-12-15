@@ -21,5 +21,5 @@ service_router = APIRouter(
     response_model=ServiceInfo,
     status_code=200,
 )
-def info():
+def info() -> ServiceInfo:
     return get_service_info()
