@@ -3,7 +3,7 @@ name: course-services
 x-course-service: &course-service
   image: course-service/stolpovskij:20261219
   env_file: .env
-  environment: &environment
+  environment:
     DB__URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
     REDIS__URL: redis://redis:6379/0
     OUTBOX__ENABLED: "false"
