@@ -30,6 +30,15 @@ def _enum(enum: type[Any]) -> Enum:
     )
 
 
+class StudentModel(Base):
+    __tablename__ = "students"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    full_name: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class CourseModel(Base):
     __tablename__ = "courses"
 

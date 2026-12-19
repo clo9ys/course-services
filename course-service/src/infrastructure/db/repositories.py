@@ -20,7 +20,14 @@ from src.application.queries import (
 )
 from src.domain.enums import CourseStatus, SubmissionStatus
 from src.domain.errors import ConflictError, NotFoundError
-from src.domain.models import Artifact, Assignment, Course, Review, Submission
+from src.domain.models import (
+    Artifact,
+    Assignment,
+    Course,
+    Review,
+    Student,
+    Submission,
+)
 from src.infrastructure.db.base import Base
 from src.infrastructure.db.models import (
     ArtifactModel,
@@ -30,6 +37,7 @@ from src.infrastructure.db.models import (
     InboxEventModel,
     OutboxMessageModel,
     ReviewModel,
+    StudentModel,
     SubmissionModel,
 )
 
@@ -82,6 +90,61 @@ class SqlRepository[M: Base]:
             if row is not None:
                 self._track(key, row)
         return row
+
+
+def _to_student(row: StudentModel) -> Student:
+    return Student(
+        id=row.id,
+        full_name=row.full_name,
+        email=row.email,
+        created_at=row.created_at,
+    )
+
+
+class SqlStudentRepository(SqlRepository[StudentModel]):
+    model = StudentModel
+    _sort_columns: SortColumns = {
+        "created_at": StudentModel.created_at,
+        "full_name": StudentModel.full_name,
+        "email": StudentModel.email,
+    }
+
+    async def add(self, student: Student) -> None:
+        row = StudentModel(
+            id=student.id,
+            full_name=student.full_name,
+            email=student.email,
+            created_at=student.created_at,
+        )
+        self._session.add(self._track(student.id, row))
+        await _flush(
+            self._session,
+            "STUDENT_EMAIL_TAKEN",
+            "Студент с такой почтой уже существует",
+        )
+
+    async def get(self, student_id: UUID) -> Student | None:
+        row = await self._load(student_id)
+        return None if row is None else _to_student(row)
+
+    async def email_exists(self, email: str) -> bool:
+        statement = select(StudentModel.id).where(StudentModel.email == email)
+        return await self._session.scalar(statement) is not None
+
+    async def get_page(self, query: PageQuery) -> Page[Student]:
+        rows, total = await _paginate(
+            self._session,
+            select(StudentModel),
+            query,
+            self._sort_columns,
+            StudentModel.id,
+        )
+        return Page(
+            items=[_to_student(row) for row in rows],
+            total=total,
+            offset=query.offset,
+            limit=query.limit,
+        )
 
 
 def _to_course(row: CourseModel) -> Course:

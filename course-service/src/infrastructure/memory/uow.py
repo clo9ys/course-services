@@ -10,6 +10,7 @@ from src.infrastructure.memory.repositories import (
     InMemoryInboxRepository,
     InMemoryOutboxRepository,
     InMemoryReviewRepository,
+    InMemoryStudentRepository,
     InMemorySubmissionRepository,
 )
 from src.infrastructure.memory.state import InMemoryState
@@ -29,6 +30,7 @@ class InMemoryUnitOfWork(UnitOfWork):
     async def _begin(self) -> None:
         await self._storage.lock.acquire()
         self._working = copy.deepcopy(self._storage.state)
+        self.students = InMemoryStudentRepository(self._working)
         self.courses = InMemoryCourseRepository(self._working)
         self.enrollments = InMemoryEnrollmentRepository(self._working)
         self.assignments = InMemoryAssignmentRepository(self._working)

@@ -15,11 +15,29 @@ from src.domain.models import (
     Assignment,
     Course,
     Review,
+    Student,
     Submission,
     utcnow,
 )
 from src.infrastructure.memory.pagination import paginate
 from src.infrastructure.memory.state import InMemoryState
+
+
+class InMemoryStudentRepository:
+    def __init__(self, state: InMemoryState) -> None:
+        self._state = state
+
+    async def add(self, student: Student) -> None:
+        self._state.students[student.id] = student
+
+    async def get(self, student_id: UUID) -> Student | None:
+        return self._state.students.get(student_id)
+
+    async def email_exists(self, email: str) -> bool:
+        return any(s.email == email for s in self._state.students.values())
+
+    async def get_page(self, query: PageQuery) -> Page[Student]:
+        return paginate(self._state.students.values(), query)
 
 
 def _course_matches(course: Course, filter_: CourseFilter) -> bool:

@@ -12,6 +12,14 @@ def utcnow() -> datetime:
 
 
 @dataclass
+class Student:
+    full_name: str
+    email: str
+    id: UUID = field(default_factory=uuid4)
+    created_at: datetime = field(default_factory=utcnow)
+
+
+@dataclass
 class Course:
     title: str
     description: str

@@ -13,9 +13,26 @@ from src.application.queries import (
     PageQuery,
     SubmissionFilter,
 )
-from src.domain.models import Artifact, Assignment, Course, Review, Submission
+from src.domain.models import (
+    Artifact,
+    Assignment,
+    Course,
+    Review,
+    Student,
+    Submission,
+)
 
 Clock = Callable[[], datetime]
+
+
+class StudentRepository(Protocol):
+    async def add(self, student: Student) -> None: ...
+
+    async def get(self, student_id: UUID) -> Student | None: ...
+
+    async def email_exists(self, email: str) -> bool: ...
+
+    async def get_page(self, query: PageQuery) -> Page[Student]: ...
 
 
 class CourseRepository(Protocol):
@@ -113,6 +130,7 @@ class InboxRepository(Protocol):
 
 
 class UnitOfWork(ABC):
+    students: StudentRepository
     courses: CourseRepository
     enrollments: EnrollmentRepository
     assignments: AssignmentRepository
