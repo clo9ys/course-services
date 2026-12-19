@@ -19,7 +19,30 @@
 
 Контракт: [`course-service/openapi.yaml`](course-service/openapi.yaml). Swagger: `http://127.0.0.1:8888/docs`.
 
-### Запуск локально
+### Запуск в Docker
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+docker compose ps
+```
+
+Перед запуском поменяйте в `.env` пароль Postgres, `AUTH__JWT_SECRET` и `WEBHOOK__SECRET`. Сервис откроется на `http://127.0.0.1:8000/docs`. С хоста доступен только `course-service`, остальные контейнеры видят друг друга в сети `backend`.
+
+| Контейнер | Роль |
+|---|---|
+| `course-service` | API, 2 процесса uvicorn |
+| `worker` | выполняет фоновые задачи (taskiq) |
+| `scheduler` | ставит задачи в очередь по расписанию, всегда в одном экземпляре |
+| `migrate` | применяет миграции и завершается |
+| `db`, `redis` | Postgres 19 и Redis 8 |
+| `code-coordinator` | заглушка внешнего сервиса проверки |
+
+Остановить: `docker compose down`, вместе с данными — `docker compose down -v`.
+
+### Запуск локально без Docker
+
+Без `REDIS__URL` сервис работает на SQLite без внешних зависимостей: кеш выключен, счётчики лимитов и ключи идемпотентности хранятся в памяти процесса, outbox обрабатывает фоновый цикл внутри API.
 
 ```bash
 cd course-service
@@ -47,7 +70,8 @@ uv run uvicorn scripts.fake_code_coordinator:app --port 8001
 
 ```bash
 uv run pytest
-uv run pytest -m "not integration"
+uv run pytest -m "not integration and not containers"
+set -a && . ../.env && set +a && uv run pytest tests/e2e -m e2e --no-cov
 uv run pylint ./src --rcfile pyproject.toml
 uv run mypy ./src --config-file pyproject.toml
 uv run ruff check ./src --config pyproject.toml
@@ -56,7 +80,14 @@ uv run isort ./src --check
 uv run radon cc src -s
 ```
 
-Тесты с меткой `integration` поднимают нестабильный сервис из лабораторной 6 отдельным процессом и проверяют поведение клиента при отказах.
+| Метка | Что проверяет | Что нужно |
+|---|---|---|
+| без метки | use case'ы, API, SQLite | ничего |
+| `integration` | отказы внешнего сервиса (лабораторная 6) | ничего, сервис поднимается сам |
+| `containers` | Postgres и Redis через testcontainers | Docker |
+| `e2e` | развёрнутый стек целиком | `docker compose up` |
+
+CI (`.github/workflows/ci.yml`): линтеры и тесты параллельно, покрытие не ниже 75 %, затем сборка образа, запуск стека и e2e.
 
 ### Миграции
 
@@ -106,11 +137,49 @@ uv run alembic check
 
 ### ADR-003. Transactional Outbox и Inbox
 
-Сдача и событие `submission.created` записываются в одной транзакции. Фоновый relay (`OutboxProcessor`) читает события, вызывает code-coordinator и повторяет доставку с экспоненциальной задержкой. После `OUTBOX__MAX_ATTEMPTS` неудач сдача получает статус `FAILED`. Доставка at-least-once, поэтому code-coordinator получает `Idempotency-Key` = id события. Входящие вебхуки дедуплицируются по `event_id` в таблице `inbox_events`, которая пишется в той же транзакции, что и результат проверки.
+Сдача и событие `submission.created` записываются в одной транзакции. Relay (`OutboxProcessor`, в compose его запускает задача `deliver_outbox`) читает события, вызывает code-coordinator и повторяет доставку с экспоненциальной задержкой. После `OUTBOX__MAX_ATTEMPTS` неудач сдача получает статус `FAILED`. Доставка at-least-once, поэтому code-coordinator получает `Idempotency-Key` = id события. Входящие вебхуки дедуплицируются по `event_id` в таблице `inbox_events`, которая пишется в той же транзакции, что и результат проверки.
 
 ### ADR-004. Идемпотентность POST
 
-Каждый `POST` требует заголовок `Idempotency-Key` (UUID). `IdempotencyMiddleware` хранит успешный ответ по ключу (токен + путь + ключ) и возвращает его при повторе с заголовком `Idempotent-Replayed: true`. Тот же ключ с другим телом даёт 422 `IDEMPOTENCY_KEY_REUSED`. Одновременные дубликаты ждут друг друга на `asyncio.Lock` ключа. Хранилище в памяти процесса — решение рассчитано на запуск с `--workers 1`, для нескольких воркеров его нужно перенести в общую базу или Redis.
+Каждый `POST` требует заголовок `Idempotency-Key` (UUID). `IdempotencyMiddleware` хранит успешный ответ по ключу (токен + путь + ключ) и возвращает его при повторе с заголовком `Idempotent-Replayed: true`. Тот же ключ с другим телом даёт 422 `IDEMPOTENCY_KEY_REUSED`. Одновременные дубликаты ждут друг друга на блокировке ключа. С Redis хранилище и блокировка общие для всех процессов, без него — в памяти одного процесса. Если Redis настроен, но недоступен, `POST` отвечает 503 `IDEMPOTENCY_UNAVAILABLE`: клиент прислал ключ и рассчитывает на гарантию, молча её нарушать нельзя.
+
+### ADR-005. Кеширование (Cache Aside)
+
+| Вопрос | Решение |
+|---|---|
+| Что | курс и задание по id: читаются часто, меняются редко |
+| Когда | при первом чтении: промах → база → запись в Redis |
+| На какой срок | `CACHE__TTL_SECONDS` = 60 с ± 10 %, чтобы ключи не протухали одновременно |
+| Инвалидация | удаление ключа после commit при изменении и удалении |
+| Что не кешируем | списки (слишком много ключей), сдачи и оценки (меняются и важна свежесть), проверку доступа |
+
+Кешируется сущность, а не ответ: права проверяются при каждом запросе. Решения на запись (приём сдачи) читают базу, а не кеш. Если Redis недоступен, чтение идёт в базу.
+
+Остаётся окно гонки: читатель прочитал старое значение до commit и записал его после инвалидации. Его ограничивает TTL.
+
+Сравнение на стеке из compose, `scripts.bench_cache`, 3000 запросов `GET /courses/{id}`, 20 одновременных, два прогона:
+
+| Кто читает | Без кеша | С кешем | Почему |
+|---|---|---|---|
+| admin | ≈2000 rps, p95 15–19 мс | ≈3000 rps, p95 10–12 мс | база не нужна совсем |
+| student | 1660–1730 rps, p95 19–23 мс | 1880–1910 rps, p95 16–19 мс | запись на курс всё равно проверяется в базе |
+
+### ADR-006. Ограничение частоты
+
+Фиксированное окно в Redis: `INCR` + `EXPIRE` в одной транзакции, ключ `rate:<область>:<пользователь>:<номер окна>`. По умолчанию 120 запросов в минуту на пользователя и отдельно 10 отправок решений. Превышение — 429 с `Retry-After`. Недостаток: на границе окон можно сделать до двух лимитов подряд, для защиты от случайной перегрузки это приемлемо. При недоступном Redis запросы пропускаются.
+
+### ADR-007. Фоновые задачи
+
+Выбран taskiq: сервис асинхронный, taskiq выполняет `async`-функции напрямую, а в Celery пришлось бы запускать цикл событий внутри каждой задачи. Транспорт — Redis Streams: сообщение подтверждается после выполнения, поэтому при падении воркера оно не теряется. Без Redis используется `InMemoryBroker`.
+
+| Задача | Расписание | Зачем |
+|---|---|---|
+| `deliver_outbox` | каждые 5 с | отправить события в code-coordinator |
+| `fail_stuck_checks` | каждую минуту | пометить `FAILED` сдачи, по которым 15 минут нет результата |
+| `cleanup_journals` | ежедневно в 03:00 UTC | удалить записи outbox и inbox старше 30 дней |
+
+- **Ограниченные повторы.** Упавшая задача выполняется не больше `WORKER__RETRY_COUNT` = 3 раз с растущей задержкой. Доставка события — не больше `OUTBOX__MAX_ATTEMPTS` = 5 раз.
+- **Защита от повторной обработки.** Воркер забирает события через `SELECT ... FOR UPDATE SKIP LOCKED` и берёт их «в аренду» на 60 с, сдвигая `next_attempt_at`. Другой воркер их не увидит, а если первый упал, событие вернётся после окончания аренды. Повторную доставку code-coordinator узнаёт по `Idempotency-Key`.
 
 ### GoF-паттерны
 
@@ -118,11 +187,12 @@ uv run alembic check
 |---|---|
 | Template Method | `UnitOfWork.__aexit__`: алгоритм commit/rollback фиксирован, шаги реализуют наследники |
 | Repository (Fowler) + Unit of Work | `application/ports.py`, `infrastructure/memory`, `infrastructure/db` |
-| Adapter | `SqlCourseRepository` и др. адаптируют SQLAlchemy к портам; `CodeCoordinatorClient` — HTTP к `CodeCheckerGateway` |
+| Adapter | `SqlCourseRepository` и др. адаптируют SQLAlchemy к портам; `RedisEntityCache` — Redis к порту кеша; `CodeCoordinatorClient` — HTTP к `CodeCheckerGateway` |
 | Facade | `ResilientHttpClient` прячет timeout, retry, circuit breaker и bulkhead за одним `request()` |
 | State | `CircuitBreaker` (closed / open / half-open) и переходы статуса сдачи |
 | Strategy | `RetryPolicy`, `Clock`: поведение передаётся параметром и подменяется в тестах |
 | Factory Method | `create_app`, `build_code_coordinator`, `page_query` |
+| Null Object | `NoCache`: use case не проверяет, включён ли кеш |
 | Singleton | `get_settings()` через `lru_cache` |
 | Chain of Responsibility | Цепочка ASGI-middleware и обработчиков исключений |
 
