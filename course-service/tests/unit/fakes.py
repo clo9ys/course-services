@@ -1,6 +1,7 @@
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from src.application.messages import CheckRequest
@@ -9,6 +10,7 @@ from src.application.principal import Principal
 from src.domain.enums import CourseStatus, Role
 from src.domain.models import Assignment, Course
 from src.infrastructure.memory.uow import InMemoryStorage, InMemoryUnitOfWork
+from src.infrastructure.redis.cache import Identified
 
 MOSCOW = ZoneInfo("Europe/Moscow")
 
@@ -79,3 +81,20 @@ class World:
         async with self.uow() as uow:
             await uow.assignments.add(assignment)
         return assignment
+
+
+class MemoryCache[T: Identified]:
+    def __init__(self) -> None:
+        self.items: dict[UUID, T] = {}
+        self.hits = 0
+
+    async def get(self, entity_id: UUID) -> T | None:
+        found = self.items.get(entity_id)
+        self.hits += found is not None
+        return deepcopy(found)
+
+    async def put(self, entity: T) -> None:
+        self.items[entity.id] = deepcopy(entity)
+
+    async def evict(self, entity_id: UUID) -> None:
+        self.items.pop(entity_id, None)

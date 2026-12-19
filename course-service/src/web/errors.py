@@ -14,6 +14,7 @@ from src.domain.errors import (
     NotFoundError,
 )
 from src.infrastructure.integrations.signing import SignatureError
+from src.infrastructure.rate_limit import RateLimitResult
 from src.web.schemas.base import Error
 from src.web.security import AuthenticationError
 
@@ -35,7 +36,15 @@ DESCRIPTIONS = {
     404: "Ресурс не найден",
     409: "Операция противоречит текущему состоянию ресурса",
     422: "Некорректные данные запроса",
+    429: "Превышен лимит запросов",
+    503: "Сервис временно недоступен",
 }
+
+
+class RateLimitExceededError(Exception):
+    def __init__(self, result: RateLimitResult) -> None:
+        super().__init__("Rate limit exceeded")
+        self.result = result
 
 
 def error_responses(*codes: int) -> dict[int | str, dict[str, Any]]:
@@ -98,6 +107,22 @@ def register_error_handlers(app: FastAPI) -> None:
             exc.code,
             exc.message,
             headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    @app.exception_handler(RateLimitExceededError)
+    async def rate_limit_error(
+        request: Request, exc: RateLimitExceededError
+    ) -> JSONResponse:
+        return problem(
+            request,
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "RATE_LIMIT_EXCEEDED",
+            "Слишком много запросов, повторите позже",
+            headers={
+                "Retry-After": str(exc.result.retry_after),
+                "X-RateLimit-Limit": str(exc.result.limit),
+                "X-RateLimit-Remaining": "0",
+            },
         )
 
     @app.exception_handler(SignatureError)

@@ -7,6 +7,7 @@ from src.application.access import (
     ensure_teacher,
     get_course,
 )
+from src.application.cache import EntityCache, NoCache
 from src.application.ports import Clock, UnitOfWork
 from src.application.principal import Principal
 from src.application.queries import CourseFilter, Page, PageQuery
@@ -32,9 +33,15 @@ class CourseChanges:
 
 
 class CourseService:
-    def __init__(self, uow: UnitOfWork, clock: Clock = utcnow) -> None:
+    def __init__(
+        self,
+        uow: UnitOfWork,
+        clock: Clock = utcnow,
+        cache: EntityCache[Course] | None = None,
+    ) -> None:
         self._uow = uow
         self._clock = clock
+        self._cache = cache or NoCache[Course]()
 
     async def list_courses(
         self, principal: Principal, status: CourseStatus | None, query: PageQuery
@@ -65,10 +72,13 @@ class CourseService:
         return course
 
     async def get(self, principal: Principal, course_id: UUID) -> Course:
+        cached = await self._cache.get(course_id)
         async with self._uow as uow:
-            course = await get_course(uow, course_id)
+            course = cached or await get_course(uow, course_id)
             await ensure_can_view_course(uow, principal, course)
-            return course
+        if cached is None:
+            await self._cache.put(course)
+        return course
 
     async def update(
         self, principal: Principal, course_id: UUID, changes: CourseChanges
@@ -95,13 +105,15 @@ class CourseService:
                 course.status = changes.status
             course.updated_at = self._clock()
             await uow.courses.update(course)
-            return course
+        await self._cache.evict(course_id)
+        return course
 
     async def delete(self, principal: Principal, course_id: UUID) -> None:
         ensure_role(principal.is_admin)
         async with self._uow as uow:
             if not await uow.courses.delete(course_id):
                 raise NotFoundError("COURSE_NOT_FOUND", "Курс не существует")
+        await self._cache.evict(course_id)
 
     async def get_student_ids(
         self, principal: Principal, course_id: UUID

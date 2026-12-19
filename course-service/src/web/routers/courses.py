@@ -14,6 +14,7 @@ from src.web.deps import (
     ResourceId,
     StaffUser,
     page_query,
+    rate_limit,
 )
 from src.web.errors import error_responses
 from src.web.schemas.base import page_payload
@@ -25,8 +26,16 @@ from src.web.schemas.courses import (
     CourseUpdate,
 )
 
-router = APIRouter(prefix="/api/v1/courses", tags=["Courses"])
-enrollment_router = APIRouter(prefix="/api/v1/courses", tags=["Enrollment"])
+router = APIRouter(
+    prefix="/api/v1/courses",
+    tags=["Courses"],
+    dependencies=[Depends(rate_limit("api"))],
+)
+enrollment_router = APIRouter(
+    prefix="/api/v1/courses",
+    tags=["Enrollment"],
+    dependencies=[Depends(rate_limit("api"))],
+)
 
 CoursesPage = Annotated[
     PageQuery,
@@ -37,7 +46,7 @@ CoursesPage = Annotated[
 @router.get(
     "",
     summary="Получить список доступных курсов",
-    responses=error_responses(401, 422),
+    responses=error_responses(401, 422, 429),
 )
 async def list_courses(
     principal: CurrentUser,
@@ -53,7 +62,7 @@ async def list_courses(
     "",
     status_code=status.HTTP_201_CREATED,
     summary="Создать курс",
-    responses=error_responses(401, 403, 422),
+    responses=error_responses(401, 403, 422, 429),
 )
 async def create_course(
     principal: AdminUser,
@@ -76,7 +85,7 @@ async def create_course(
 @router.get(
     "/{id}",
     summary="Получить курс",
-    responses=error_responses(401, 403, 404, 422),
+    responses=error_responses(401, 403, 404, 422, 429),
 )
 async def get_course(
     course_id: ResourceId, principal: CurrentUser, service: CourseServiceDep
@@ -87,7 +96,7 @@ async def get_course(
 @router.patch(
     "/{id}",
     summary="Частично обновить курс",
-    responses=error_responses(401, 403, 404, 422),
+    responses=error_responses(401, 403, 404, 422, 429),
 )
 async def update_course(
     course_id: ResourceId,
@@ -108,7 +117,7 @@ async def update_course(
     "/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Удалить курс",
-    responses=error_responses(401, 403, 404, 422),
+    responses=error_responses(401, 403, 404, 422, 429),
 )
 async def delete_course(
     course_id: ResourceId, principal: AdminUser, service: CourseServiceDep
@@ -119,7 +128,7 @@ async def delete_course(
 @enrollment_router.get(
     "/{course_id}/students",
     summary="Получить студентов курса",
-    responses=error_responses(401, 403, 404, 422),
+    responses=error_responses(401, 403, 404, 422, 429),
 )
 async def list_students(
     course_id: UUID, principal: StaffUser, service: CourseServiceDep
@@ -132,7 +141,7 @@ async def list_students(
     "/{course_id}/students/{student_id}",
     status_code=status.HTTP_201_CREATED,
     summary="Записать студента на курс",
-    responses=error_responses(401, 403, 404, 409, 422),
+    responses=error_responses(401, 403, 404, 409, 422, 429),
 )
 async def enroll_student(
     course_id: UUID,
@@ -149,7 +158,7 @@ async def enroll_student(
     "/{course_id}/students/{student_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Отчислить студента с курса",
-    responses=error_responses(401, 403, 404, 422),
+    responses=error_responses(401, 403, 404, 422, 429),
 )
 async def unenroll_student(
     course_id: UUID,

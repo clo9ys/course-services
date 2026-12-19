@@ -12,6 +12,7 @@ from src.web.deps import (
     ResourceId,
     StaffUser,
     page_query,
+    rate_limit,
 )
 from src.web.errors import error_responses
 from src.web.schemas.assignments import (
@@ -22,7 +23,11 @@ from src.web.schemas.assignments import (
 )
 from src.web.schemas.base import page_payload
 
-router = APIRouter(prefix="/api/v1/assignments", tags=["Assignments"])
+router = APIRouter(
+    prefix="/api/v1/assignments",
+    tags=["Assignments"],
+    dependencies=[Depends(rate_limit("api"))],
+)
 
 AssignmentsPage = Annotated[
     PageQuery,
@@ -35,7 +40,7 @@ AssignmentsPage = Annotated[
 @router.get(
     "",
     summary="Получить список заданий",
-    responses=error_responses(401, 422),
+    responses=error_responses(401, 422, 429),
 )
 async def list_assignments(
     principal: CurrentUser,
@@ -51,7 +56,7 @@ async def list_assignments(
     "",
     status_code=status.HTTP_201_CREATED,
     summary="Создать задание",
-    responses=error_responses(401, 403, 404, 422),
+    responses=error_responses(401, 403, 404, 422, 429),
 )
 async def create_assignment(
     principal: StaffUser,
@@ -77,7 +82,7 @@ async def create_assignment(
 @router.get(
     "/{id}",
     summary="Получить задание",
-    responses=error_responses(401, 403, 404, 422),
+    responses=error_responses(401, 403, 404, 422, 429),
 )
 async def get_assignment(
     assignment_id: ResourceId, principal: CurrentUser, service: AssignmentServiceDep
@@ -88,7 +93,7 @@ async def get_assignment(
 @router.patch(
     "/{id}",
     summary="Частично обновить задание",
-    responses=error_responses(401, 403, 404, 422),
+    responses=error_responses(401, 403, 404, 422, 429),
 )
 async def update_assignment(
     assignment_id: ResourceId,
@@ -112,7 +117,7 @@ async def update_assignment(
     "/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Удалить задание",
-    responses=error_responses(401, 403, 404, 422),
+    responses=error_responses(401, 403, 404, 422, 429),
 )
 async def delete_assignment(
     assignment_id: ResourceId, principal: StaffUser, service: AssignmentServiceDep

@@ -31,6 +31,7 @@ async def run_outbox(app: FastAPI) -> None:
             batch_size=settings.outbox.batch_size,
             max_attempts=settings.outbox.max_attempts,
             retry_delay_seconds=settings.outbox.retry_delay_seconds,
+            lease_seconds=settings.outbox.lease_seconds,
         ),
     )
     while True:
@@ -52,5 +53,7 @@ async def lifespan_app(app: FastAPI) -> AsyncGenerator[None]:
         outbox.cancel()
         await asyncio.gather(outbox, return_exceptions=True)
     await app.state.http_client.aclose()
+    if app.state.redis is not None:
+        await app.state.redis.aclose()
     await app.state.db.dispose()
     logger.debug("Lifespan (app) shutdown")

@@ -1,9 +1,9 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Annotated, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, Header, Path, Query, Request
+from fastapi import Depends, Header, Path, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from src.application.assignments import AssignmentService
@@ -19,6 +19,8 @@ from src.domain.enums import Role
 from src.domain.errors import AccessDeniedError, InvalidDataError
 from src.infrastructure.db.database import DatabaseManager
 from src.infrastructure.db.uow import SqlAlchemyUnitOfWork
+from src.infrastructure.rate_limit import RateLimiter
+from src.web.errors import RateLimitExceededError
 from src.web.security import AuthenticationError, decode_token
 
 bearer = HTTPBearer(auto_error=False, bearerFormat="JWT")
@@ -67,6 +69,29 @@ StaffUser = Annotated[Principal, Depends(require_roles(Role.ADMIN, Role.PROFESSO
 StudentUser = Annotated[Principal, Depends(require_roles(Role.STUDENT))]
 
 
+def rate_limit(scope: str) -> Callable[..., Awaitable[None]]:
+    async def dependency(
+        request: Request,
+        response: Response,
+        principal: CurrentUser,
+        settings: SettingsDep,
+    ) -> None:
+        limits = settings.rate_limit
+        if not limits.enabled:
+            return
+        limiter = cast(RateLimiter, request.app.state.rate_limiter)
+        limit = limits.submissions if scope == "submissions" else limits.requests
+        result = await limiter.hit(
+            f"{scope}:{principal.user_id}", limit, limits.window_seconds
+        )
+        if not result.allowed:
+            raise RateLimitExceededError(result)
+        response.headers["X-RateLimit-Limit"] = str(result.limit)
+        response.headers["X-RateLimit-Remaining"] = str(result.remaining)
+
+    return dependency
+
+
 def require_idempotency_key(
     key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> UUID:
@@ -105,12 +130,16 @@ def page_query(fields: tuple[str, ...], default: str) -> Callable[..., PageQuery
     return dependency
 
 
-def get_course_service(uow: UowDep) -> CourseService:
-    return CourseService(uow)
+def get_course_service(request: Request, uow: UowDep) -> CourseService:
+    return CourseService(uow, cache=request.app.state.course_cache)
 
 
-def get_assignment_service(uow: UowDep) -> AssignmentService:
-    return AssignmentService(uow)
+def get_assignment_service(request: Request, uow: UowDep) -> AssignmentService:
+    return AssignmentService(
+        uow,
+        cache=request.app.state.assignment_cache,
+        courses=request.app.state.course_cache,
+    )
 
 
 def get_submission_service(uow: UowDep, settings: SettingsDep) -> SubmissionService:

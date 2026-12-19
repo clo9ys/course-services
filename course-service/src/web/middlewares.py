@@ -1,9 +1,5 @@
-import asyncio
 import hashlib
 import time
-from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from starlette.datastructures import Headers, MutableHeaders
@@ -11,6 +7,11 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from src.core.context import request_id_var
+from src.infrastructure.idempotency import (
+    IdempotencyStore,
+    IdempotencyUnavailableError,
+    StoredResponse,
+)
 
 REQUEST_ID_HEADER = "X-Request-ID"
 
@@ -51,62 +52,6 @@ class RequestContextMiddleware:
             return None
 
 
-@dataclass(frozen=True)
-class StoredResponse:
-    fingerprint: str
-    status: int
-    headers: list[tuple[bytes, bytes]]
-    body: bytes
-    expires_at: float
-
-
-class IdempotencyStore:
-    def __init__(
-        self, ttl_seconds: float, clock: Callable[[], float] = time.monotonic
-    ) -> None:
-        self._ttl = ttl_seconds
-        self._clock = clock
-        self._responses: dict[str, StoredResponse] = {}
-        self._locks: dict[str, asyncio.Lock] = {}
-        self._waiters: dict[str, int] = {}
-
-    @asynccontextmanager
-    async def lock(self, key: str) -> AsyncGenerator[None]:
-        lock = self._locks.setdefault(key, asyncio.Lock())
-        self._waiters[key] = self._waiters.get(key, 0) + 1
-        try:
-            async with lock:
-                yield
-        finally:
-            self._waiters[key] -= 1
-            if self._waiters[key] == 0:
-                del self._waiters[key]
-                del self._locks[key]
-
-    def get(self, key: str) -> StoredResponse | None:
-        stored = self._responses.get(key)
-        if stored is not None and stored.expires_at <= self._clock():
-            del self._responses[key]
-            return None
-        return stored
-
-    def save(
-        self,
-        key: str,
-        fingerprint: str,
-        status: int,
-        headers: list[tuple[bytes, bytes]],
-        body: bytes,
-    ) -> None:
-        self._responses[key] = StoredResponse(
-            fingerprint=fingerprint,
-            status=status,
-            headers=headers,
-            body=body,
-            expires_at=self._clock() + self._ttl,
-        )
-
-
 class IdempotencyMiddleware:
     def __init__(self, app: ASGIApp, store: IdempotencyStore) -> None:
         self.app = app
@@ -128,14 +73,31 @@ class IdempotencyMiddleware:
             ).encode()
         ).hexdigest()
         fingerprint = hashlib.sha256(body).hexdigest()
-        async with self._store.lock(key):
-            stored = self._store.get(key)
-            if stored is None:
-                await self._execute(scope, receive, send, body, key, fingerprint)
-            elif stored.fingerprint != fingerprint:
-                await self._reject(scope, receive, send)
-            else:
-                await self._replay(stored, send)
+        try:
+            async with self._store.lock(key):
+                stored = await self._store.get(key)
+                if stored is None:
+                    await self._execute(scope, receive, send, body, key, fingerprint)
+                elif stored.fingerprint != fingerprint:
+                    await self._reject(
+                        scope,
+                        receive,
+                        send,
+                        422,
+                        "IDEMPOTENCY_KEY_REUSED",
+                        "Ключ уже использован с другим телом запроса",
+                    )
+                else:
+                    await self._replay(stored, send)
+        except IdempotencyUnavailableError:
+            await self._reject(
+                scope,
+                receive,
+                send,
+                503,
+                "IDEMPOTENCY_UNAVAILABLE",
+                "Не удалось проверить ключ идемпотентности, повторите запрос",
+            )
 
     async def _execute(
         self,
@@ -167,12 +129,14 @@ class IdempotencyMiddleware:
         await self.app(scope, replay_receive, capture_send)
         status = start.get("status", 500)
         if 200 <= status < 300:
-            self._store.save(
+            await self._store.save(
                 key,
-                fingerprint,
-                status,
-                list(start.get("headers", [])),
-                b"".join(chunks),
+                StoredResponse(
+                    fingerprint=fingerprint,
+                    status=status,
+                    headers=list(start.get("headers", [])),
+                    body=b"".join(chunks),
+                ),
             )
 
     @staticmethod
@@ -187,14 +151,22 @@ class IdempotencyMiddleware:
         await send({"type": "http.response.body", "body": stored.body})
 
     @staticmethod
-    async def _reject(scope: Scope, receive: Receive, send: Send) -> None:
+    async def _reject(
+        scope: Scope,
+        receive: Receive,
+        send: Send,
+        status: int,
+        code: str,
+        message: str,
+    ) -> None:
         response = JSONResponse(
-            status_code=422,
+            status_code=status,
             media_type="application/problem+json",
+            headers={"Retry-After": "1"} if status == 503 else None,
             content={
-                "code": "IDEMPOTENCY_KEY_REUSED",
-                "message": "Ключ уже использован с другим телом запроса",
-                "status": 422,
+                "code": code,
+                "message": message,
+                "status": status,
                 "path": scope["path"],
                 "request_id": scope.get("state", {}).get("request_id", "-"),
             },

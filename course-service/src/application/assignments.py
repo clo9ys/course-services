@@ -9,10 +9,11 @@ from src.application.access import (
     get_course,
     visible_course_ids,
 )
+from src.application.cache import EntityCache, NoCache
 from src.application.ports import Clock, UnitOfWork
 from src.application.principal import Principal
 from src.application.queries import AssignmentFilter, Page, PageQuery
-from src.domain.models import Assignment, utcnow
+from src.domain.models import Assignment, Course, utcnow
 
 
 @dataclass(frozen=True)
@@ -37,9 +38,17 @@ class AssignmentChanges:
 
 
 class AssignmentService:
-    def __init__(self, uow: UnitOfWork, clock: Clock = utcnow) -> None:
+    def __init__(
+        self,
+        uow: UnitOfWork,
+        clock: Clock = utcnow,
+        cache: EntityCache[Assignment] | None = None,
+        courses: EntityCache[Course] | None = None,
+    ) -> None:
         self._uow = uow
         self._clock = clock
+        self._cache = cache or NoCache[Assignment]()
+        self._courses = courses or NoCache[Course]()
 
     async def list_assignments(
         self, principal: Principal, course_id: UUID | None, query: PageQuery
@@ -70,11 +79,17 @@ class AssignmentService:
         return assignment
 
     async def get(self, principal: Principal, assignment_id: UUID) -> Assignment:
+        cached = await self._cache.get(assignment_id)
         async with self._uow as uow:
-            assignment = await get_assignment(uow, assignment_id)
-            course = await get_course(uow, assignment.course_id)
+            assignment = cached or await get_assignment(uow, assignment_id)
+            cached_course = await self._courses.get(assignment.course_id)
+            course = cached_course or await get_course(uow, assignment.course_id)
             await ensure_can_view_course(uow, principal, course)
-            return assignment
+        if cached is None:
+            await self._cache.put(assignment)
+        if cached_course is None:
+            await self._courses.put(course)
+        return assignment
 
     async def update(
         self, principal: Principal, assignment_id: UUID, changes: AssignmentChanges
@@ -97,10 +112,12 @@ class AssignmentService:
             assignment.check_dates()
             assignment.updated_at = self._clock()
             await uow.assignments.update(assignment)
-            return assignment
+        await self._cache.evict(assignment_id)
+        return assignment
 
     async def delete(self, principal: Principal, assignment_id: UUID) -> None:
         async with self._uow as uow:
             assignment = await get_assignment(uow, assignment_id)
             ensure_teacher(principal, await get_course(uow, assignment.course_id))
             await uow.assignments.delete(assignment_id)
+        await self._cache.evict(assignment_id)
