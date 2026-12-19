@@ -13,6 +13,7 @@ from src.application.ports import UnitOfWork
 from src.application.principal import Principal
 from src.application.queries import PageQuery
 from src.application.reviews import ReviewService
+from src.application.students import StudentService
 from src.application.submissions import SubmissionService
 from src.core.config import Settings
 from src.domain.enums import Role
@@ -93,7 +94,13 @@ def rate_limit(scope: str) -> Callable[..., Awaitable[None]]:
 
 
 def require_idempotency_key(
-    key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    key: Annotated[
+        str | None,
+        Header(
+            alias="Idempotency-Key",
+            description="Обязательный UUID, свой для каждого нового запроса",
+        ),
+    ] = None,
 ) -> UUID:
     if key is None:
         raise InvalidDataError(
@@ -130,6 +137,10 @@ def page_query(fields: tuple[str, ...], default: str) -> Callable[..., PageQuery
     return dependency
 
 
+def get_student_service(uow: UowDep) -> StudentService:
+    return StudentService(uow)
+
+
 def get_course_service(request: Request, uow: UowDep) -> CourseService:
     return CourseService(uow, cache=request.app.state.course_cache)
 
@@ -154,6 +165,7 @@ def get_check_report_service(uow: UowDep) -> CheckReportService:
     return CheckReportService(uow)
 
 
+StudentServiceDep = Annotated[StudentService, Depends(get_student_service)]
 CourseServiceDep = Annotated[CourseService, Depends(get_course_service)]
 AssignmentServiceDep = Annotated[AssignmentService, Depends(get_assignment_service)]
 SubmissionServiceDep = Annotated[SubmissionService, Depends(get_submission_service)]

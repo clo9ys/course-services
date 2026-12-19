@@ -8,7 +8,7 @@ from sqlalchemy.orm import lazyload
 from src.application.queries import PageQuery, SubmissionFilter
 from src.domain.enums import CourseStatus, ReviewStatus
 from src.domain.errors import ConflictError
-from src.domain.models import Assignment, Course, Review, Submission
+from src.domain.models import Assignment, Course, Review, Student, Submission
 from src.infrastructure.db.database import DatabaseManager
 from src.infrastructure.db.models import SubmissionModel
 from src.infrastructure.db.uow import SqlAlchemyUnitOfWork
@@ -91,3 +91,12 @@ async def test_parallel_update_raises_conflict(db: DatabaseManager) -> None:
     async with SqlAlchemyUnitOfWork(db.session_factory) as uow:
         stored = await uow.assignments.get(assignment.id)
     assert stored is not None and stored.title == "Правка первого преподавателя"
+
+
+async def test_student_email_is_unique_in_database(db: DatabaseManager) -> None:
+    async with SqlAlchemyUnitOfWork(db.session_factory) as uow:
+        await uow.students.add(Student("Иван Петров", "ivan@example.com"))
+    with pytest.raises(ConflictError) as error:
+        async with SqlAlchemyUnitOfWork(db.session_factory) as uow:
+            await uow.students.add(Student("Другой Иван", "ivan@example.com"))
+    assert error.value.code == "STUDENT_EMAIL_TAKEN"

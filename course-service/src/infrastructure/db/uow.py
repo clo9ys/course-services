@@ -12,6 +12,7 @@ from src.infrastructure.db.repositories import (
     SqlInboxRepository,
     SqlOutboxRepository,
     SqlReviewRepository,
+    SqlStudentRepository,
     SqlSubmissionRepository,
 )
 
@@ -25,6 +26,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         if self._session is not None:
             raise RuntimeError("Unit of work is already active")
         self._session = self._session_factory()
+        self.students = SqlStudentRepository(self._session)
         self.courses = SqlCourseRepository(self._session)
         self.enrollments = SqlEnrollmentRepository(self._session)
         self.assignments = SqlAssignmentRepository(self._session)

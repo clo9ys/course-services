@@ -35,10 +35,13 @@ def test_migrations_match_models_and_can_be_reverted(tmp_path: Path) -> None:
 
     command.upgrade(config, "head")
     command.check(config)
-    assert "submissions" in tables(database)
+    assert {"submissions", "students"} <= tables(database)
     assert "ix_submissions_student_id" in indexes(database)
 
     command.downgrade(config, "-1")
+    assert "students" not in tables(database)
+
+    command.downgrade(config, "0001")
     assert indexes(database) == set()
     assert "submissions" in tables(database)
 

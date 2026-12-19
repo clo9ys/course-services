@@ -21,6 +21,8 @@ servers:
     description: Development
 
 tags:
+  - name: Students
+    description: Добавление студентов и выпуск токенов
   - name: Courses
     description: Управление курсами
   - name: Enrollment
@@ -38,6 +40,94 @@ security:
   - bearerAuth: []
 
 paths:
+  /api/v1/students:
+    get:
+      tags: [Students]
+      summary: Получить список студентов
+      description: Доступно только администратору.
+      x-roles: [admin]
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/StudentsSort"
+      responses:
+        "200":
+          description: Список студентов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Students"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+    post:
+      tags: [Students]
+      summary: Добавить студента
+      description: Доступно только администратору. Почта уникальна без учёта регистра.
+      x-roles: [admin]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudentCreate"
+      responses:
+        "201":
+          description: Студент добавлен
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Student"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/students/{id}/token:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+
+    post:
+      tags: [Students]
+      summary: Выпустить токен студента
+      description: |
+        Доступно только администратору. Заменяет вход, пока нет сервиса авторизации.
+        `Idempotency-Key` не нужен: запрос ничего не меняет в базе.
+      x-roles: [admin]
+      responses:
+        "200":
+          description: Токен на 12 часов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessToken"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
   /api/v1/courses:
     get:
       tags: [Courses]
@@ -741,6 +831,14 @@ components:
         type: integer
         minimum: 0
         default: 0
+    StudentsSort:
+      name: sort
+      in: query
+      description: "Сортировка `поле:направление`. Поля: created_at, full_name, email"
+      schema:
+        type: string
+        pattern: "^(created_at|full_name|email):(asc|desc)$"
+        default: created_at:desc
     CoursesSort:
       name: sort
       in: query
@@ -815,6 +913,62 @@ components:
           format: uuid
           description: Идентификатор запроса
           example: 00000000-0000-0000-0000-000000000000
+
+    StudentCreate:
+      type: object
+      required: [full_name, email]
+      additionalProperties: false
+      properties:
+        full_name:
+          type: string
+          minLength: 3
+          maxLength: 255
+          example: Иван Петров
+        email:
+          type: string
+          maxLength: 255
+          pattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+          example: ivan.petrov@example.com
+
+    Student:
+      type: object
+      required: [id, full_name, email, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        email:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    Students:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Student"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+
+    AccessToken:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          example: bearer
+        expires_in:
+          type: integer
+          description: Срок действия в секундах
+          example: 43200
 
     CourseStatus:
       type: string

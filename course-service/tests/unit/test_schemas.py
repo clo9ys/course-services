@@ -8,6 +8,7 @@ from src.domain.enums import SubmissionStatus
 from src.web.schemas.assignments import AssignmentCreate, AssignmentUpdate
 from src.web.schemas.courses import CourseCreate, CourseUpdate
 from src.web.schemas.reviews import ReviewCreate, ReviewUpdate
+from src.web.schemas.students import StudentCreate
 from src.web.schemas.webhooks import CheckFinishedEvent
 
 COURSE = {"title": "t" * 15, "description": "d" * 32, "teacher_id": str(uuid4())}
@@ -68,3 +69,9 @@ def test_coordinator_result_is_translated(
     report = event.to_report()
     assert report.status is status
     assert report.submission_id == event.external_id
+
+
+@pytest.mark.parametrize("email", ["ivan", "ivan@example", "iv an@example.com"])
+def test_student_email_format(email: str) -> None:
+    with pytest.raises(ValidationError):
+        StudentCreate(full_name="Иван Петров", email=email)
