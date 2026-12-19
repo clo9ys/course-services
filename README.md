@@ -85,8 +85,8 @@ uv run radon cc src -s
 | Уровень | Где | Сколько | Что проверяет |
 |---|---|---|---|
 | Системные (e2e) | `tests/e2e` | 2 | развёрнутый стек целиком, нужен `docker compose up` |
-| Интеграционные | `tests/api`, `tests/db`, `tests/integration`, `tests/containers` | 110 | роуты вместе с базой, SQL и миграции, отказы внешнего сервиса, Postgres и Redis в Docker |
-| Юнит | `tests/unit` | 167 | домен, use case'ы, права, схемы и подписи, почти все без базы и сети |
+| Интеграционные | `tests/api`, `tests/db`, `tests/integration`, `tests/containers` | 37 | роуты вместе с базой, SQL и миграции, отказы внешнего сервиса, Postgres и Redis в Docker |
+| Юнит | `tests/unit` | 70 | домен, use case'ы, права, схемы и подписи, почти все без базы и сети |
 
 CI (`.github/workflows/ci.yml`): линтеры и тесты параллельно, покрытие не ниже 75 %, затем сборка образа, запуск стека и e2e.
 
