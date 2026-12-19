@@ -1,3 +1,4 @@
+from collections.abc import Awaitable
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -8,6 +9,7 @@ from src.application.messages import CheckRequest
 from src.application.ports import ExternalServiceError
 from src.application.principal import Principal
 from src.domain.enums import CourseStatus, Role
+from src.domain.errors import DomainError
 from src.domain.models import Assignment, Course
 from src.infrastructure.memory.uow import InMemoryStorage, InMemoryUnitOfWork
 from src.infrastructure.redis.cache import Identified
@@ -98,3 +100,11 @@ class MemoryCache[T: Identified]:
 
     async def evict(self, entity_id: UUID) -> None:
         self.items.pop(entity_id, None)
+
+
+async def error_code(operation: Awaitable[object]) -> str | None:
+    try:
+        await operation
+    except DomainError as exc:
+        return exc.code
+    return None
