@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, select
+from sqlalchemy import ColumnElement, Select, delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, selectinload
@@ -18,7 +18,7 @@ from src.application.queries import (
     PageQuery,
     SubmissionFilter,
 )
-from src.domain.enums import CourseStatus
+from src.domain.enums import CourseStatus, SubmissionStatus
 from src.domain.errors import ConflictError, NotFoundError
 from src.domain.models import Artifact, Assignment, Course, Review, Submission
 from src.infrastructure.db.base import Base
@@ -391,6 +391,20 @@ class SqlSubmissionRepository(SqlRepository[SubmissionModel]):
         )
         return await self._session.scalar(statement) or 0
 
+    async def get_stuck(self, before: datetime, limit: int) -> list[Submission]:
+        statement = (
+            select(SubmissionModel)
+            .options(selectinload(SubmissionModel.review))
+            .where(
+                SubmissionModel.status == SubmissionStatus.PROCESSING,
+                SubmissionModel.updated_at < before,
+            )
+            .order_by(SubmissionModel.updated_at)
+            .limit(limit)
+        )
+        rows = await self._session.scalars(statement)
+        return [_to_submission(self._track(row.id, row)) for row in rows]
+
     async def update(self, submission: Submission) -> None:
         row = await self._load(submission.id)
         if row is None:
@@ -522,7 +536,9 @@ class SqlOutboxRepository(SqlRepository[OutboxMessageModel]):
         )
         await _flush(self._session, "OUTBOX_CONFLICT", "Событие не сохранено")
 
-    async def get_due(self, moment: datetime, limit: int) -> list[OutboxMessage]:
+    async def claim_due(
+        self, moment: datetime, limit: int, lease_until: datetime
+    ) -> list[OutboxMessage]:
         statement = (
             select(OutboxMessageModel)
             .where(
@@ -531,8 +547,13 @@ class SqlOutboxRepository(SqlRepository[OutboxMessageModel]):
             )
             .order_by(OutboxMessageModel.created_at)
             .limit(limit)
+            .with_for_update(skip_locked=True)
         )
-        return [_to_message(row) for row in await self._session.scalars(statement)]
+        rows = list(await self._session.scalars(statement))
+        for row in rows:
+            row.next_attempt_at = lease_until
+        await self._session.flush()
+        return [_to_message(row) for row in rows]
 
     async def get(self, message_id: UUID) -> OutboxMessage | None:
         row = await self._load(message_id)
@@ -550,6 +571,14 @@ class SqlOutboxRepository(SqlRepository[OutboxMessageModel]):
         row.last_error = message.last_error
         await self._session.flush()
 
+    async def delete_processed(self, before: datetime) -> int:
+        statement = (
+            delete(OutboxMessageModel)
+            .where(OutboxMessageModel.processed_at < before)
+            .returning(OutboxMessageModel.id)
+        )
+        return len(list(await self._session.scalars(statement)))
+
 
 class SqlInboxRepository:
     def __init__(self, session: AsyncSession) -> None:
@@ -561,3 +590,11 @@ class SqlInboxRepository:
     async def add(self, event_id: str, source: str) -> None:
         self._session.add(InboxEventModel(event_id=event_id, source=source))
         await _flush(self._session, "EVENT_ALREADY_PROCESSED", "Событие уже обработано")
+
+    async def delete_received(self, before: datetime) -> int:
+        statement = (
+            delete(InboxEventModel)
+            .where(InboxEventModel.received_at < before)
+            .returning(InboxEventModel.event_id)
+        )
+        return len(list(await self._session.scalars(statement)))

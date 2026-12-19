@@ -69,8 +69,8 @@ async def test_submission_creates_outbox_message_in_same_transaction() -> None:
     assignment = await world.assignment(await world.course())
     assert await submit(world, assignment) is SubmissionStatus.SUBMITTED
     async with world.uow() as uow:
-        messages = await uow.outbox.get_due(world.clock(), 10)
         page = await uow.submissions.get_page(SubmissionFilter(), PageQuery())
+    messages = list(world.storage.state.outbox.values())
     assert len(messages) == 1
     assert messages[0].payload["submission_id"] == str(page.items[0].id)
 
@@ -82,8 +82,7 @@ async def test_failed_submission_leaves_no_outbox_message() -> None:
         await submit(world, assignment)
     with pytest.raises(ConflictError):
         await submit(world, assignment)
-    async with world.uow() as uow:
-        assert len(await uow.outbox.get_due(world.clock(), 10)) == 3
+    assert len(world.storage.state.outbox) == 3
 
 
 @pytest.mark.parametrize(

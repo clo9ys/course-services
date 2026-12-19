@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from datetime import datetime
 from uuid import UUID
 
 from src.application.messages import OutboxMessage
@@ -14,4 +15,4 @@ class InMemoryState:
     artifacts: dict[UUID, Artifact] = field(default_factory=dict)
     reviews: dict[UUID, Review] = field(default_factory=dict)
     outbox: dict[UUID, OutboxMessage] = field(default_factory=dict)
-    inbox: dict[str, str] = field(default_factory=dict)
+    inbox: dict[str, tuple[str, datetime]] = field(default_factory=dict)

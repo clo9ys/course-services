@@ -23,6 +23,7 @@ class OutboxPolicy:
     batch_size: int = 20
     max_attempts: int = 5
     retry_delay_seconds: float = 5.0
+    lease_seconds: float = 60.0
 
 
 class OutboxProcessor:
@@ -39,8 +40,12 @@ class OutboxProcessor:
         self._clock = clock
 
     async def process_due(self) -> int:
+        now = self._clock()
+        lease_until = now + timedelta(seconds=self._policy.lease_seconds)
         async with self._uow as uow:
-            messages = await uow.outbox.get_due(self._clock(), self._policy.batch_size)
+            messages = await uow.outbox.claim_due(
+                now, self._policy.batch_size, lease_until
+            )
         if not messages:
             return 0
         errors = await asyncio.gather(*(self._deliver(m) for m in messages))

@@ -9,8 +9,15 @@ from src.application.queries import (
     PageQuery,
     SubmissionFilter,
 )
-from src.domain.enums import CourseStatus
-from src.domain.models import Artifact, Assignment, Course, Review, Submission
+from src.domain.enums import CourseStatus, SubmissionStatus
+from src.domain.models import (
+    Artifact,
+    Assignment,
+    Course,
+    Review,
+    Submission,
+    utcnow,
+)
 from src.infrastructure.memory.pagination import paginate
 from src.infrastructure.memory.state import InMemoryState
 
@@ -128,6 +135,14 @@ class InMemorySubmissionRepository:
             if s.assignment_id == assignment_id and s.student_id == student_id
         )
 
+    async def get_stuck(self, before: datetime, limit: int) -> list[Submission]:
+        stuck = [
+            s
+            for s in self._state.submissions.values()
+            if s.status is SubmissionStatus.PROCESSING and s.updated_at < before
+        ]
+        return sorted(stuck, key=lambda s: s.updated_at)[:limit]
+
     async def update(self, submission: Submission) -> None:
         self._state.submissions[submission.id] = submission
 
@@ -196,19 +211,34 @@ class InMemoryOutboxRepository:
     async def add(self, message: OutboxMessage) -> None:
         self._state.outbox[message.id] = message
 
-    async def get_due(self, moment: datetime, limit: int) -> list[OutboxMessage]:
+    async def claim_due(
+        self, moment: datetime, limit: int, lease_until: datetime
+    ) -> list[OutboxMessage]:
         due = [
             m
             for m in self._state.outbox.values()
             if m.processed_at is None and m.next_attempt_at <= moment
         ]
-        return sorted(due, key=lambda m: m.created_at)[:limit]
+        claimed = sorted(due, key=lambda m: m.created_at)[:limit]
+        for message in claimed:
+            message.next_attempt_at = lease_until
+        return claimed
 
     async def get(self, message_id: UUID) -> OutboxMessage | None:
         return self._state.outbox.get(message_id)
 
     async def update(self, message: OutboxMessage) -> None:
         self._state.outbox[message.id] = message
+
+    async def delete_processed(self, before: datetime) -> int:
+        old = [
+            m.id
+            for m in self._state.outbox.values()
+            if m.processed_at is not None and m.processed_at < before
+        ]
+        for message_id in old:
+            del self._state.outbox[message_id]
+        return len(old)
 
 
 class InMemoryInboxRepository:
@@ -219,4 +249,14 @@ class InMemoryInboxRepository:
         return event_id in self._state.inbox
 
     async def add(self, event_id: str, source: str) -> None:
-        self._state.inbox[event_id] = source
+        self._state.inbox[event_id] = (source, utcnow())
+
+    async def delete_received(self, before: datetime) -> int:
+        old = [
+            event_id
+            for event_id, (_, received_at) in self._state.inbox.items()
+            if received_at < before
+        ]
+        for event_id in old:
+            del self._state.inbox[event_id]
+        return len(old)

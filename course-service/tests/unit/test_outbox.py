@@ -41,8 +41,7 @@ async def test_failed_delivery_is_retried_with_backoff() -> None:
     policy = OutboxPolicy(max_attempts=3, retry_delay_seconds=10)
     processor = OutboxProcessor(world.uow(), gateway, policy, world.clock)
     await processor.process_due()
-    async with world.uow() as uow:
-        message = (await uow.outbox.get_due(world.clock() + timedelta(days=1), 1))[0]
+    message = next(iter(world.storage.state.outbox.values()))
     assert message.attempts == 1
     assert message.last_error == "timeout"
     assert message.next_attempt_at == world.clock() + timedelta(seconds=10)
