@@ -16,7 +16,7 @@
 .caption { fill: #1f2933; font-size: 18px; font-weight: 700; }
 </style>
 <rect width="1430" height="800" class="bg"/>
-<text x="30" y="26" class="caption">course-service — ER-диаграмма (миграции 0001 + 0002)</text>
+<text x="30" y="26" class="caption">course-service — ER-диаграмма (миграции 0001–0003)</text>
 <path d="M320,81 C355.0,81 355.0,102 390,102" class="link"/><text x="328" y="75" class="card">1</text><text x="382" y="96" class="card" text-anchor="end">N</text>
 <path d="M90,246 L90,360" class="link"/><text x="98" y="262" class="card">1</text><text x="98" y="352" class="card" text-anchor="start">N</text>
 <path d="M680,81 C715.0,81 715.0,102 750,102" class="link"/><text x="688" y="75" class="card">1</text><text x="742" y="96" class="card" text-anchor="end">N</text>
@@ -194,13 +194,25 @@
 <text x="882" y="487" class="type">VARCHAR(50)</text>
 <text x="762" y="508" class="col">received_at</text>
 <text x="882" y="508" class="type">TIMESTAMPTZ</text>
-<rect x="30" y="500" width="290" height="120" rx="6" class="ext"/>
-<text x="42" y="522" class="title" style="fill:#334155">User (внешний, JWT)</text>
-<text x="42" y="546" class="note">sub → courses.teacher_id</text>
-<text x="42" y="566" class="note">sub → enrollments.student_id</text>
-<text x="42" y="586" class="note">sub → submissions.student_id</text>
-<text x="42" y="606" class="note">Таблицы нет: пользователи живут в IdP</text>
+<rect x="30" y="500" width="290" height="122" rx="6" class="table"/>
+<rect x="30" y="500" width="290" height="30" rx="6" class="head"/>
+<rect x="30" y="524" width="290" height="6" class="head"/>
+<text x="42" y="520" class="title">students</text>
+<text x="42" y="546" class="pk">id</text>
+<text x="162" y="546" class="type">UUID</text>
+<text x="310" y="546" class="flag" text-anchor="end">PK</text>
+<text x="42" y="567" class="col">full_name</text>
+<text x="162" y="567" class="type">VARCHAR(255)</text>
+<text x="42" y="588" class="col">email</text>
+<text x="162" y="588" class="type">VARCHAR(255)</text>
+<text x="310" y="588" class="flag" text-anchor="end">UQ</text>
+<text x="42" y="609" class="col">created_at</text>
+<text x="162" y="609" class="type">TIMESTAMPTZ</text>
 <path d="M175.0,500 L175.0,461" class="link dashed"/>
+<rect x="1110" y="560" width="290" height="80" rx="6" class="ext"/>
+<text x="1122" y="582" class="title" style="fill:#334155">Преподаватели, админы (JWT)</text>
+<text x="1122" y="606" class="note">sub → courses.teacher_id</text>
+<text x="1122" y="626" class="note">Таблицы нет: живут в сервисе авторизации</text>
 <text x="183.0" y="494" class="card">1</text>
 <text x="183.0" y="477" class="card">N</text>
 <text x="30" y="700" class="note">courses N : M students — через enrollments (составной PK course_id + student_id)</text>
