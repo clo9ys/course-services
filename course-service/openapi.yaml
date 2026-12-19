@@ -38,7 +38,6 @@ security:
   - bearerAuth: []
 
 paths:
-  # ---------------------------------------------------------------- Courses
   /api/v1/courses:
     get:
       tags: [Courses]
@@ -188,7 +187,6 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
-  # ------------------------------------------------------------- Enrollment
   /api/v1/courses/{course_id}/students:
     parameters:
       - $ref: "#/components/parameters/CourseId"
@@ -263,7 +261,6 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
-  # ------------------------------------------------------------ Assignments
   /api/v1/assignments:
     get:
       tags: [Assignments]
@@ -409,7 +406,6 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
-  # ------------------------------------------------------------ Submissions
   /api/v1/submissions:
     get:
       tags: [Submissions]
@@ -553,7 +549,6 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
-  # ---------------------------------------------------------------- Reviews
   /api/v1/submissions/{id}/review:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -650,7 +645,6 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
-  # ---------------------------------------------------------------- Webhooks
   /api/v1/webhooks/code-coordinator:
     post:
       tags: [Webhooks]
@@ -782,7 +776,6 @@ components:
         example: 00000000-0000-0000-0000-000000000000
 
   schemas:
-    # ---------------------------------------------------------- common
     Pagination:
       type: object
       required: [offset, limit, total]
@@ -823,7 +816,6 @@ components:
           description: Идентификатор запроса
           example: 00000000-0000-0000-0000-000000000000
 
-    # ---------------------------------------------------------- Course
     CourseStatus:
       type: string
       description: |
@@ -923,7 +915,6 @@ components:
             type: string
             format: uuid
 
-    # ------------------------------------------------------ Assignment
     AssignmentCreate:
       type: object
       required: [course_id, title, attempts_limit, date_start, date_end]
@@ -1028,7 +1019,6 @@ components:
         pagination:
           $ref: "#/components/schemas/Pagination"
 
-    # ------------------------------------------------------ Submission
     SubmissionStatus:
       type: string
       description: |
@@ -1133,7 +1123,6 @@ components:
           items:
             $ref: "#/components/schemas/Artifact"
 
-    # ---------------------------------------------------------- Review
     ReviewType:
       type: string
       description: |
