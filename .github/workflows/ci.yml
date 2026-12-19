@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: course-service
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: course-service/uv.lock
+      - run: uv sync --frozen
+      - run: uv run ruff check src tests scripts migrations
+      - run: uv run black --check src tests scripts migrations
+      - run: uv run isort --check src tests scripts migrations
+      - run: uv run mypy src tests scripts
+      - run: uv run pylint src --rcfile pyproject.toml
+      - run: uv run radon cc src -s -a
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: course-service/uv.lock
+      - run: uv sync --frozen
+      - run: uv run pytest --cov-fail-under=75
+
+  image:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create env file with one-time secrets
+        working-directory: .
+        run: |
+          sed -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 16)|" \
+              -e "s|^AUTH__JWT_SECRET=.*|AUTH__JWT_SECRET=$(openssl rand -hex 32)|" \
+              -e "s|^WEBHOOK__SECRET=.*|WEBHOOK__SECRET=$(openssl rand -hex 32)|" \
+              .env.example > .env
+      - name: Build image and start the stack
+        working-directory: .
+        run: |
+          docker compose build migrate
+          docker compose up -d
+          docker compose up -d --wait course-service
+      - uses: astral-sh/setup-uv@v6
+      - name: Run e2e tests
+        run: |
+          set -a && . ../.env && set +a
+          uv sync --frozen
+          uv run pytest tests/e2e -m e2e --no-cov
+      - name: Show logs on failure
+        if: failure()
+        working-directory: .
+        run: docker compose logs --tail 100

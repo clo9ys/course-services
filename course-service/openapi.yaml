@@ -1,0 +1,1443 @@
+openapi: 3.0.3
+
+info:
+  title: Course service
+  version: 1.0.0
+  description: |
+    API сервиса курсов: курсы, задания, сдачи решений и их проверка.
+
+    Роли (передаются в JWT, claim `role`):
+    - `admin` — администратор, доступ ко всем операциям;
+    - `professor` — преподаватель, управляет своими курсами, заданиями и проверкой;
+    - `student` — студент, видит свои курсы и задания, отправляет решения.
+
+    Роли, которым доступна операция, указаны в описании и в поле `x-roles`.
+  contact:
+    name: Тех. поддержка
+    email: support@yandex.ru
+
+servers:
+  - url: http://127.0.0.1:8888
+    description: Development
+
+tags:
+  - name: Courses
+    description: Управление курсами
+  - name: Enrollment
+    description: Запись студентов на курсы
+  - name: Assignments
+    description: Управление заданиями курса
+  - name: Submissions
+    description: Отправка решений и их артефакты
+  - name: Reviews
+    description: Проверка решений и оценки
+  - name: Webhooks
+    description: Уведомления от внешних сервисов
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/courses:
+    get:
+      tags: [Courses]
+      summary: Получить список доступных курсов
+      description: |
+        Администратор видит все курсы, преподаватель — курсы, на которые назначен,
+        студент — курсы, на которые записан (кроме `DRAFT`).
+      x-roles: [admin, professor, student]
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CoursesSort"
+        - name: status
+          in: query
+          description: Фильтр по статусу курса
+          schema:
+            $ref: "#/components/schemas/CourseStatus"
+      responses:
+        "200":
+          description: Список курсов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Courses"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+    post:
+      tags: [Courses]
+      summary: Создать курс
+      description: Доступно только администратору.
+      x-roles: [admin]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CourseCreate"
+            example:
+              title: Backend-разработка на Python
+              description: Курс по проектированию и разработке backend-сервисов на FastAPI.
+              teacher_id: 11111111-1111-1111-1111-111111111111
+      responses:
+        "201":
+          description: Курс создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+              example:
+                id: 00000000-0000-0000-0000-000000000000
+                title: Backend-разработка на Python
+                description: Курс по проектированию и разработке backend-сервисов на FastAPI.
+                teacher_id: 11111111-1111-1111-1111-111111111111
+                status: DRAFT
+                created_at: "2026-09-01T00:00:00Z"
+                updated_at: "2026-09-01T00:00:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/courses/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+
+    get:
+      tags: [Courses]
+      summary: Получить курс
+      x-roles: [admin, professor, student]
+      responses:
+        "200":
+          description: Курс
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+    patch:
+      tags: [Courses]
+      summary: Частично обновить курс
+      description: |
+        Доступно администратору и преподавателю.
+        Преподаватель может редактировать только курсы, на которые назначен,
+        и не может менять `teacher_id`.
+      x-roles: [admin, professor]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CourseUpdate"
+            example:
+              status: ACTIVE
+      responses:
+        "200":
+          description: Курс обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+    delete:
+      tags: [Courses]
+      summary: Удалить курс
+      description: Доступно только администратору.
+      x-roles: [admin]
+      responses:
+        "204":
+          description: Курс удалён
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/courses/{course_id}/students:
+    parameters:
+      - $ref: "#/components/parameters/CourseId"
+
+    get:
+      tags: [Enrollment]
+      summary: Получить студентов курса
+      description: Преподаватель видит студентов только своих курсов.
+      x-roles: [admin, professor]
+      responses:
+        "200":
+          description: Студенты курса
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseStudents"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/courses/{course_id}/students/{student_id}:
+    parameters:
+      - $ref: "#/components/parameters/CourseId"
+      - $ref: "#/components/parameters/StudentId"
+
+    post:
+      tags: [Enrollment]
+      summary: Записать студента на курс
+      description: Доступно только администратору.
+      x-roles: [admin]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: Студент записан на курс
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseStudents"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+    delete:
+      tags: [Enrollment]
+      summary: Отчислить студента с курса
+      description: Доступно только администратору.
+      x-roles: [admin]
+      responses:
+        "204":
+          description: Студент отчислен с курса
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/assignments:
+    get:
+      tags: [Assignments]
+      summary: Получить список заданий
+      description: |
+        Преподаватель видит задания своих курсов, студент — задания курсов,
+        на которые записан.
+      x-roles: [admin, professor, student]
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AssignmentsSort"
+        - name: course_id
+          in: query
+          description: Фильтр по курсу
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Список заданий
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Assignments"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+    post:
+      tags: [Assignments]
+      summary: Создать задание
+      description: Преподаватель может создавать задания только в своих курсах.
+      x-roles: [admin, professor]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignmentCreate"
+            example:
+              course_id: 00000000-0000-0000-0000-000000000000
+              title: Лабораторная работа 1
+              description: Архитектура backend-приложений и организация проекта.
+              attempts_limit: 3
+              date_start: "2026-09-01"
+              date_end: "2026-09-14"
+              materials_url: https://example.com/lab-01.pdf
+      responses:
+        "201":
+          description: Задание создано
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Assignment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/assignments/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+
+    get:
+      tags: [Assignments]
+      summary: Получить задание
+      x-roles: [admin, professor, student]
+      responses:
+        "200":
+          description: Задание
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Assignment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+    patch:
+      tags: [Assignments]
+      summary: Частично обновить задание
+      description: Преподаватель может редактировать задания только своих курсов.
+      x-roles: [admin, professor]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignmentUpdate"
+            example:
+              date_end: "2026-09-21"
+      responses:
+        "200":
+          description: Задание обновлено
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Assignment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+    delete:
+      tags: [Assignments]
+      summary: Удалить задание
+      description: Преподаватель может удалять задания только своих курсов.
+      x-roles: [admin, professor]
+      responses:
+        "204":
+          description: Задание удалено
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/submissions:
+    get:
+      tags: [Submissions]
+      summary: Получить список сдач
+      description: |
+        Студент видит только свои сдачи, преподаватель — сдачи по заданиям своих курсов.
+      x-roles: [admin, professor, student]
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/SubmissionsSort"
+        - name: assignment_id
+          in: query
+          description: Фильтр по заданию
+          schema:
+            type: string
+            format: uuid
+        - name: student_id
+          in: query
+          description: Фильтр по студенту (для преподавателя и администратора)
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          description: Фильтр по статусу сдачи
+          schema:
+            $ref: "#/components/schemas/SubmissionStatus"
+      responses:
+        "200":
+          description: Список сдач
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Submissions"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+    post:
+      tags: [Submissions]
+      summary: Отправить решение на проверку
+      description: |
+        Студент может отправить решение только по заданию своего курса,
+        в период `date_start`–`date_end` и не более `attempts_limit` раз.
+      x-roles: [student]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmissionCreate"
+            example:
+              assignment_id: 22222222-2222-2222-2222-222222222222
+              repository_url: https://github.com/student/course-services
+      responses:
+        "201":
+          description: Решение отправлено
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Submission"
+              example:
+                id: 33333333-3333-3333-3333-333333333333
+                assignment_id: 22222222-2222-2222-2222-222222222222
+                student_id: 44444444-4444-4444-4444-444444444444
+                attempt: 1
+                repository_url: https://github.com/student/course-services
+                status: SUBMITTED
+                artifacts_url: null
+                review_id: null
+                submitted_at: "2026-09-10T12:00:00Z"
+                created_at: "2026-09-10T12:00:00Z"
+                updated_at: "2026-09-10T12:00:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/submissions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+
+    get:
+      tags: [Submissions]
+      summary: Получить сдачу
+      x-roles: [admin, professor, student]
+      responses:
+        "200":
+          description: Сдача
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Submission"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/submissions/{id}/artifacts:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+
+    get:
+      tags: [Submissions]
+      summary: Получить артефакты сдачи
+      description: Результаты автоматической проверки (логи, отчёты тестов и линтеров).
+      x-roles: [admin, professor, student]
+      responses:
+        "200":
+          description: Артефакты сдачи
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Artifacts"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/submissions/{id}/review:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+
+    get:
+      tags: [Reviews]
+      summary: Получить проверку сдачи
+      x-roles: [admin, professor, student]
+      responses:
+        "200":
+          description: Проверка сдачи
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+    post:
+      tags: [Reviews]
+      summary: Выставить оценку
+      description: |
+        Преподаватель оценивает сдачи по своим курсам и только после дедлайна задания.
+        У сдачи может быть только одна проверка.
+      x-roles: [admin, professor]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewCreate"
+            example:
+              feedback: Хорошая структура проекта, но нет тестов на ошибки.
+              mark: 8.5
+              status: PASSED
+      responses:
+        "201":
+          description: Оценка выставлена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+    patch:
+      tags: [Reviews]
+      summary: Изменить оценку
+      description: Преподаватель может менять оценки только по своим курсам.
+      x-roles: [admin, professor]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewUpdate"
+            example:
+              mark: 9
+      responses:
+        "200":
+          description: Оценка изменена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/webhooks/code-coordinator:
+    post:
+      tags: [Webhooks]
+      summary: Результат проверки от code-coordinator
+      description: |
+        Вызывается сервисом code-coordinator. Вместо JWT запрос подписан HMAC-SHA256:
+        `X-Signature = sha256=hex(HMAC(secret, X-Signature-Timestamp + "." + body))`.
+        Повторная доставка того же `event_id` не меняет данные и возвращает `duplicate`.
+      x-roles: []
+      security: []
+      parameters:
+        - name: X-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+            example: sha256=5d41402abc4b2a76b9719d911017c592
+        - name: X-Signature-Timestamp
+          in: header
+          required: true
+          description: Unix-время отправки, допустимое отклонение 5 минут
+          schema:
+            type: string
+            example: "1765843200"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckFinishedEvent"
+      responses:
+        "200":
+          description: Событие обработано или уже было обработано раньше
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookAck"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT с claims `sub` (id пользователя), `role` и `exp`
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      description: Идентификатор ресурса
+      schema:
+        type: string
+        format: uuid
+    CourseId:
+      name: course_id
+      in: path
+      required: true
+      description: Идентификатор курса
+      schema:
+        type: string
+        format: uuid
+    StudentId:
+      name: student_id
+      in: path
+      required: true
+      description: Идентификатор студента
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      description: Количество элементов
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 10
+    Offset:
+      name: offset
+      in: query
+      description: Смещение от начала
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    CoursesSort:
+      name: sort
+      in: query
+      description: "Сортировка `поле:направление`. Поля: created_at, updated_at, title"
+      schema:
+        type: string
+        pattern: "^(created_at|updated_at|title):(asc|desc)$"
+        default: created_at:desc
+    AssignmentsSort:
+      name: sort
+      in: query
+      description: "Сортировка `поле:направление`. Поля: created_at, date_start, date_end, title"
+      schema:
+        type: string
+        pattern: "^(created_at|date_start|date_end|title):(asc|desc)$"
+        default: date_end:asc
+    SubmissionsSort:
+      name: sort
+      in: query
+      description: "Сортировка `поле:направление`. Поля: submitted_at, status"
+      schema:
+        type: string
+        pattern: "^(submitted_at|status):(asc|desc)$"
+        default: submitted_at:desc
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Ключ идемпотентности (UUID). Повторный запрос с тем же ключом вернёт тот же результат.
+      schema:
+        type: string
+        format: uuid
+        example: 00000000-0000-0000-0000-000000000000
+
+  schemas:
+    Pagination:
+      type: object
+      required: [offset, limit, total]
+      properties:
+        offset:
+          type: integer
+          example: 0
+        limit:
+          type: integer
+          example: 10
+        total:
+          type: integer
+          example: 42
+
+    Error:
+      type: object
+      required: [code, message, status, path, request_id]
+      properties:
+        code:
+          type: string
+          description: Код ошибки в формате ДОМЕН_ОШИБКА
+          example: COURSE_NOT_FOUND
+        message:
+          type: string
+          description: Описание ошибки
+          example: Курс не существует
+        status:
+          type: integer
+          description: HTTP-код
+          example: 404
+        path:
+          type: string
+          description: Путь запроса
+          example: /api/v1/courses/00000000-0000-0000-0000-000000000000
+        request_id:
+          type: string
+          format: uuid
+          description: Идентификатор запроса
+          example: 00000000-0000-0000-0000-000000000000
+
+    CourseStatus:
+      type: string
+      description: |
+        - `DRAFT` — черновик, виден администратору и преподавателю;
+        - `ACTIVE` — идёт, доступен студентам;
+        - `CLOSED` — завершён, доступен только для просмотра.
+      enum: [DRAFT, ACTIVE, CLOSED]
+      example: ACTIVE
+
+    CourseCreate:
+      type: object
+      required: [title, description, teacher_id]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 15
+          maxLength: 255
+          example: Backend-разработка на Python
+        description:
+          type: string
+          minLength: 32
+          maxLength: 4096
+          example: Курс по проектированию и разработке backend-сервисов на FastAPI.
+        teacher_id:
+          type: string
+          format: uuid
+          description: Преподаватель курса (на курс назначается ровно один)
+        status:
+          $ref: "#/components/schemas/CourseStatus"
+
+    CourseUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 15
+          maxLength: 255
+        description:
+          type: string
+          minLength: 32
+          maxLength: 4096
+        teacher_id:
+          type: string
+          format: uuid
+          description: Менять может только администратор
+        status:
+          $ref: "#/components/schemas/CourseStatus"
+
+    Course:
+      type: object
+      required: [id, title, description, teacher_id, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          example: Backend-разработка на Python
+        description:
+          type: string
+        teacher_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/CourseStatus"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Courses:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Course"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+
+    CourseStudents:
+      type: object
+      required: [course_id, students_ids]
+      properties:
+        course_id:
+          type: string
+          format: uuid
+        students_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    AssignmentCreate:
+      type: object
+      required: [course_id, title, attempts_limit, date_start, date_end]
+      additionalProperties: false
+      properties:
+        course_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 3
+          maxLength: 255
+          example: Лабораторная работа 1
+        description:
+          type: string
+          maxLength: 4096
+        attempts_limit:
+          type: integer
+          minimum: 3
+          maximum: 10
+          default: 3
+          description: Максимальное количество отправок решения
+        date_start:
+          type: string
+          format: date
+          description: Начало приёма решений (с 00:00)
+        date_end:
+          type: string
+          format: date
+          description: Дедлайн (до 23:59), не раньше `date_start`
+        materials_url:
+          type: string
+          format: uri
+          description: Ссылка на материалы задания (одна)
+
+    AssignmentUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 3
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 4096
+        attempts_limit:
+          type: integer
+          minimum: 3
+          maximum: 10
+        date_start:
+          type: string
+          format: date
+        date_end:
+          type: string
+          format: date
+        materials_url:
+          type: string
+          format: uri
+
+    Assignment:
+      type: object
+      required: [id, course_id, title, attempts_limit, date_start, date_end, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        course_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        attempts_limit:
+          type: integer
+        date_start:
+          type: string
+          format: date
+        date_end:
+          type: string
+          format: date
+        materials_url:
+          type: string
+          format: uri
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Assignments:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Assignment"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+
+    SubmissionStatus:
+      type: string
+      description: |
+        - `SUBMITTED` — решение отправлено;
+        - `PROCESSING` — идёт автоматическая проверка;
+        - `COMPLETED` — автоматическая проверка завершена;
+        - `FAILED` — автоматическая проверка не удалась.
+      enum: [SUBMITTED, PROCESSING, COMPLETED, FAILED]
+      example: SUBMITTED
+
+    SubmissionCreate:
+      type: object
+      required: [assignment_id, repository_url]
+      additionalProperties: false
+      properties:
+        assignment_id:
+          type: string
+          format: uuid
+        repository_url:
+          type: string
+          format: uri
+          example: https://github.com/student/course-services
+
+    Submission:
+      type: object
+      required: [id, assignment_id, student_id, attempt, repository_url, status, submitted_at, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        assignment_id:
+          type: string
+          format: uuid
+        student_id:
+          type: string
+          format: uuid
+          description: Автор сдачи (берётся из токена)
+        attempt:
+          type: integer
+          minimum: 1
+          description: Номер попытки
+        repository_url:
+          type: string
+          format: uri
+        status:
+          $ref: "#/components/schemas/SubmissionStatus"
+        artifacts_url:
+          type: string
+          format: uri
+          nullable: true
+        review_id:
+          type: string
+          format: uuid
+          nullable: true
+        submitted_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Submissions:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Submission"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+
+    Artifact:
+      type: object
+      required: [id, name, url, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: pytest-report.xml
+        url:
+          type: string
+          format: uri
+        created_at:
+          type: string
+          format: date-time
+
+    Artifacts:
+      type: object
+      required: [submission_id, data]
+      properties:
+        submission_id:
+          type: string
+          format: uuid
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Artifact"
+
+    ReviewType:
+      type: string
+      description: |
+        - `AUTO` — автоматическая проверка;
+        - `MANUAL` — оценка преподавателя.
+      enum: [AUTO, MANUAL]
+
+    ReviewStatus:
+      type: string
+      enum: [PASSED, FAILED]
+
+    ReviewCreate:
+      type: object
+      required: [mark, status]
+      additionalProperties: false
+      properties:
+        feedback:
+          type: string
+          maxLength: 4096
+        mark:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 10
+        status:
+          $ref: "#/components/schemas/ReviewStatus"
+
+    ReviewUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        feedback:
+          type: string
+          maxLength: 4096
+        mark:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 10
+        status:
+          $ref: "#/components/schemas/ReviewStatus"
+
+    Review:
+      type: object
+      required: [id, submission_id, type, mark, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        submission_id:
+          type: string
+          format: uuid
+        type:
+          $ref: "#/components/schemas/ReviewType"
+        feedback:
+          type: string
+        mark:
+          type: number
+          format: float
+        status:
+          $ref: "#/components/schemas/ReviewStatus"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CheckArtifact:
+      type: object
+      required: [name, url]
+      properties:
+        name:
+          type: string
+          example: pytest.xml
+        url:
+          type: string
+          example: https://ci.example.com/a/pytest.xml
+
+    CheckFinishedEvent:
+      type: object
+      required: [event_id, external_id, result]
+      properties:
+        event_id:
+          type: string
+          maxLength: 100
+        external_id:
+          type: string
+          format: uuid
+          description: Идентификатор сдачи
+        result:
+          type: string
+          enum: [passed, failed, error]
+          description: passed/failed — проверка прошла, error — проверку провести не удалось
+        report_url:
+          type: string
+          nullable: true
+        artifacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/CheckArtifact"
+
+    WebhookAck:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [processed, duplicate]
+
+  responses:
+    Unauthorized:
+      description: Ошибка аутентификации
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            tokenMissing:
+              summary: Токен отсутствует
+              value:
+                code: TOKEN_MISSING
+                message: Токен отсутствует
+                status: 401
+                path: /api/v1/courses
+                request_id: 00000000-0000-0000-0000-000000000000
+            tokenInvalid:
+              summary: Токен недействителен
+              value:
+                code: TOKEN_INVALID
+                message: Токен недействителен
+                status: 401
+                path: /api/v1/courses
+                request_id: 00000000-0000-0000-0000-000000000000
+            tokenExpired:
+              summary: Токен истёк
+              value:
+                code: TOKEN_EXPIRED
+                message: Токен истёк
+                status: 401
+                path: /api/v1/courses
+                request_id: 00000000-0000-0000-0000-000000000000
+
+    Forbidden:
+      description: Недостаточно прав
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            roleForbidden:
+              summary: Роль не позволяет выполнить операцию
+              value:
+                code: ACCESS_FORBIDDEN
+                message: Недостаточно прав для выполнения операции
+                status: 403
+                path: /api/v1/courses
+                request_id: 00000000-0000-0000-0000-000000000000
+            notCourseTeacher:
+              summary: Преподаватель не назначен на курс
+              value:
+                code: COURSE_ACCESS_FORBIDDEN
+                message: Преподаватель не назначен на этот курс
+                status: 403
+                path: /api/v1/courses/00000000-0000-0000-0000-000000000000
+                request_id: 00000000-0000-0000-0000-000000000000
+            notEnrolled:
+              summary: Студент не записан на курс
+              value:
+                code: COURSE_NOT_ENROLLED
+                message: Студент не записан на этот курс
+                status: 403
+                path: /api/v1/submissions
+                request_id: 00000000-0000-0000-0000-000000000000
+
+    NotFound:
+      description: Ресурс не найден
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            courseNotFound:
+              summary: Курс не найден
+              value:
+                code: COURSE_NOT_FOUND
+                message: Курс не существует
+                status: 404
+                path: /api/v1/courses/00000000-0000-0000-0000-000000000000
+                request_id: 00000000-0000-0000-0000-000000000000
+            assignmentNotFound:
+              summary: Задание не найдено
+              value:
+                code: ASSIGNMENT_NOT_FOUND
+                message: Задание не существует
+                status: 404
+                path: /api/v1/assignments/00000000-0000-0000-0000-000000000000
+                request_id: 00000000-0000-0000-0000-000000000000
+            submissionNotFound:
+              summary: Сдача не найдена
+              value:
+                code: SUBMISSION_NOT_FOUND
+                message: Сдача не существует
+                status: 404
+                path: /api/v1/submissions/00000000-0000-0000-0000-000000000000
+                request_id: 00000000-0000-0000-0000-000000000000
+            reviewNotFound:
+              summary: Проверки ещё нет
+              value:
+                code: REVIEW_NOT_FOUND
+                message: Сдача ещё не проверена
+                status: 404
+                path: /api/v1/submissions/00000000-0000-0000-0000-000000000000/review
+                request_id: 00000000-0000-0000-0000-000000000000
+
+    Conflict:
+      description: Операция противоречит текущему состоянию ресурса
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            alreadyEnrolled:
+              summary: Студент уже записан на курс
+              value:
+                code: STUDENT_ALREADY_ENROLLED
+                message: Студент уже записан на этот курс
+                status: 409
+                path: /api/v1/courses/00000000-0000-0000-0000-000000000000/students/44444444-4444-4444-4444-444444444444
+                request_id: 00000000-0000-0000-0000-000000000000
+            attemptsExceeded:
+              summary: Попытки закончились
+              value:
+                code: SUBMISSION_ATTEMPTS_EXCEEDED
+                message: Превышено количество попыток отправки
+                status: 409
+                path: /api/v1/submissions
+                request_id: 00000000-0000-0000-0000-000000000000
+            assignmentClosed:
+              summary: Приём решений закрыт
+              value:
+                code: ASSIGNMENT_CLOSED
+                message: Приём решений не начался или дедлайн прошёл
+                status: 409
+                path: /api/v1/submissions
+                request_id: 00000000-0000-0000-0000-000000000000
+            reviewBeforeDeadline:
+              summary: Дедлайн ещё не прошёл
+              value:
+                code: REVIEW_BEFORE_DEADLINE
+                message: Оценку можно выставить только после дедлайна
+                status: 409
+                path: /api/v1/submissions/00000000-0000-0000-0000-000000000000/review
+                request_id: 00000000-0000-0000-0000-000000000000
+            reviewExists:
+              summary: Проверка уже есть
+              value:
+                code: REVIEW_ALREADY_EXISTS
+                message: Сдача уже проверена, используйте PATCH
+                status: 409
+                path: /api/v1/submissions/00000000-0000-0000-0000-000000000000/review
+                request_id: 00000000-0000-0000-0000-000000000000
+
+    ValidationError:
+      description: Некорректные данные запроса
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validationFailed:
+              summary: Ошибка валидации
+              value:
+                code: VALIDATION_ERROR
+                message: "title: длина должна быть от 15 до 255 символов"
+                status: 422
+                path: /api/v1/courses
+                request_id: 00000000-0000-0000-0000-000000000000
+            idempotencyKeyMissing:
+              summary: Нет заголовка Idempotency-Key
+              value:
+                code: IDEMPOTENCY_KEY_MISSING
+                message: Заголовок Idempotency-Key обязателен
+                status: 422
+                path: /api/v1/courses
+                request_id: 00000000-0000-0000-0000-000000000000
+
+    TooManyRequests:
+      description: Превышен лимит запросов пользователя
+      headers:
+        Retry-After:
+          description: Через сколько секунд повторить запрос
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: RATE_LIMIT_EXCEEDED
+            message: Слишком много запросов, повторите позже
+            status: 429
+            path: /api/v1/submissions
+            request_id: 00000000-0000-0000-0000-000000000000
+
+    ServiceUnavailable:
+      description: Не удалось проверить ключ идемпотентности
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: IDEMPOTENCY_UNAVAILABLE
+            message: Не удалось проверить ключ идемпотентности, повторите запрос
+            status: 503
+            path: /api/v1/courses
+            request_id: 00000000-0000-0000-0000-000000000000
