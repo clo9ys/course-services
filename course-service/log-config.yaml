@@ -22,6 +22,10 @@ loggers:
     level: DEBUG
     handlers: [console]
     propagate: false
+  taskiq:
+    level: WARNING
+    handlers: [console]
+    propagate: false
   sqlalchemy.engine:
     level: WARNING
     handlers: [console]

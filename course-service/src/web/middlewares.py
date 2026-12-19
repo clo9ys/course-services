@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import time
 from uuid import UUID, uuid4
 
@@ -14,6 +15,9 @@ from src.infrastructure.idempotency import (
 )
 
 REQUEST_ID_HEADER = "X-Request-ID"
+HEALTH_PATH = "/service/"
+
+logger = logging.getLogger(__name__)
 
 
 class RequestContextMiddleware:
@@ -28,9 +32,12 @@ class RequestContextMiddleware:
         scope.setdefault("state", {})["request_id"] = request_id
         token = request_id_var.set(request_id)
         started = time.perf_counter()
+        status = 500
 
         async def send_with_headers(message: Message) -> None:
+            nonlocal status
             if message["type"] == "http.response.start":
+                status = message["status"]
                 headers = MutableHeaders(scope=message)
                 headers[REQUEST_ID_HEADER] = request_id
                 headers["X-Process-Time"] = f"{time.perf_counter() - started:.4f}"
@@ -39,6 +46,14 @@ class RequestContextMiddleware:
         try:
             await self.app(scope, receive, send_with_headers)
         finally:
+            if scope["path"] != HEALTH_PATH:
+                logger.info(
+                    "%s %s -> %d (%.1f ms)",
+                    scope["method"],
+                    scope["path"],
+                    status,
+                    (time.perf_counter() - started) * 1000,
+                )
             request_id_var.reset(token)
 
     @staticmethod
