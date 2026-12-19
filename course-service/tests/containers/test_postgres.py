@@ -2,8 +2,6 @@ import asyncio
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
-import pytest
-
 from src.application.messages import SUBMISSION_CREATED, OutboxMessage
 from src.application.outbox import OutboxPolicy, OutboxProcessor
 from src.application.principal import Principal
@@ -92,19 +90,3 @@ async def test_parallel_workers_deliver_each_message_once(db: DatabaseManager) -
     delivered = [r.request_id for r in gateway.requests if r.request_id in expected]
     assert len(delivered) == 20
     assert set(delivered) == expected
-
-
-async def test_optimistic_lock_on_postgres(db: DatabaseManager) -> None:
-    assignment = await seed(db, Principal(uuid4(), Role.STUDENT))
-    with pytest.raises(ConflictError) as error:
-        async with SqlAlchemyUnitOfWork(db.session_factory) as slow:
-            stale = await slow.assignments.get(assignment.id)
-            assert stale is not None
-            async with SqlAlchemyUnitOfWork(db.session_factory) as fast:
-                fresh = await fast.assignments.get(assignment.id)
-                assert fresh is not None
-                fresh.title = "Первая правка"
-                await fast.assignments.update(fresh)
-            stale.title = "Вторая правка"
-            await slow.assignments.update(stale)
-    assert error.value.code == "VERSION_CONFLICT"

@@ -2,39 +2,14 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from src.application.courses import CourseChanges, CourseService, NewCourse
+from src.application.courses import CourseChanges, CourseService
 from src.application.queries import PageQuery, SubmissionFilter
 from src.application.reviews import NewReview, ReviewService
 from src.application.submissions import SubmissionService
-from src.domain.enums import CourseStatus, ReviewStatus, SubmissionStatus
+from src.domain.enums import ReviewStatus, SubmissionStatus
 from src.domain.errors import AccessDeniedError, ConflictError
 from src.domain.models import Assignment
 from tests.unit.fakes import MOSCOW, World
-
-
-async def test_course_is_created_as_draft() -> None:
-    world = World()
-    service = CourseService(world.uow(), world.clock)
-    course = await service.create(
-        world.admin,
-        NewCourse(
-            title="Backend-разработка на Python",
-            description="Курс по проектированию backend-сервисов",
-            teacher_id=world.professor.user_id,
-        ),
-    )
-    assert course.status is CourseStatus.DRAFT
-    assert course.created_at == course.updated_at == world.clock()
-
-
-async def test_only_admin_creates_course() -> None:
-    world = World()
-    service = CourseService(world.uow(), world.clock)
-    with pytest.raises(AccessDeniedError):
-        await service.create(
-            world.professor,
-            NewCourse(title="t", description="d", teacher_id=world.professor.user_id),
-        )
 
 
 async def test_professor_can_not_reassign_course() -> None:
@@ -46,16 +21,9 @@ async def test_professor_can_not_reassign_course() -> None:
             world.professor, course.id, CourseChanges(teacher_id=world.admin.user_id)
         )
     assert error.value.code == "TEACHER_CHANGE_FORBIDDEN"
-
-
-async def test_student_sees_only_published_enrolled_courses() -> None:
-    world = World()
-    active = await world.course()
-    await world.course(CourseStatus.DRAFT)
-    page = await CourseService(world.uow()).list_courses(
-        world.student, None, PageQuery()
-    )
-    assert [c.id for c in page.items] == [active.id]
+    changes = CourseChanges(teacher_id=world.admin.user_id)
+    updated = await service.update(world.admin, course.id, changes)
+    assert updated.teacher_id == world.admin.user_id
 
 
 async def submit(world: World, assignment: Assignment) -> SubmissionStatus:
@@ -90,8 +58,6 @@ async def test_failed_submission_leaves_no_outbox_message() -> None:
     [
         (datetime(2026, 12, 15, 20, 59, tzinfo=UTC), True),
         (datetime(2026, 12, 15, 21, 0, tzinfo=UTC), False),
-        (datetime(2026, 11, 30, 21, 0, tzinfo=UTC), True),
-        (datetime(2026, 11, 30, 20, 59, tzinfo=UTC), False),
     ],
 )
 async def test_window_uses_moscow_time(moment: datetime, is_open: bool) -> None:

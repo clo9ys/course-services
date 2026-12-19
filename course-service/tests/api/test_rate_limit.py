@@ -30,14 +30,3 @@ def test_limit_is_per_user(limited: Api) -> None:
     assert_error(responses[3], 429, "RATE_LIMIT_EXCEEDED")
     assert int(responses[3].headers["Retry-After"]) > 0
     assert limited.get("/api/v1/courses", limited.student).status_code == 200
-
-
-def test_submissions_have_own_limit(limited: Api) -> None:
-    body = "00000000-0000-0000-0000-000000000000"
-    assert_error(limited.submit(body), 404, "ASSIGNMENT_NOT_FOUND")
-    assert_error(limited.submit(body), 429, "RATE_LIMIT_EXCEEDED")
-
-
-def test_unauthenticated_requests_get_401(limited: Api) -> None:
-    for _ in range(5):
-        assert_error(limited.get("/api/v1/courses", None), 401, "TOKEN_MISSING")

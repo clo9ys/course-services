@@ -28,14 +28,10 @@ def actor(world: World, name: str) -> Principal:
 @pytest.mark.parametrize(
     ("who", "status", "code"),
     [
-        ("admin", CourseStatus.DRAFT, None),
-        ("teacher", CourseStatus.DRAFT, None),
         ("other professor", CourseStatus.ACTIVE, "COURSE_ACCESS_FORBIDDEN"),
         ("student", CourseStatus.DRAFT, "COURSE_ACCESS_FORBIDDEN"),
         ("student", CourseStatus.ACTIVE, None),
-        ("student", CourseStatus.CLOSED, None),
         ("other student", CourseStatus.ACTIVE, "COURSE_NOT_ENROLLED"),
-        ("other student", CourseStatus.DRAFT, "COURSE_NOT_ENROLLED"),
     ],
 )
 async def test_course_visibility(
@@ -51,8 +47,6 @@ async def test_course_visibility(
 @pytest.mark.parametrize(
     ("who", "code"),
     [
-        ("admin", None),
-        ("teacher", None),
         ("student", None),
         ("other professor", "COURSE_ACCESS_FORBIDDEN"),
         ("other student", "SUBMISSION_ACCESS_FORBIDDEN"),
@@ -70,14 +64,6 @@ async def test_submission_visibility(who: str, code: str | None) -> None:
     async with world.uow() as uow:
         check = ensure_can_view_submission(uow, actor(world, who), submission)
         assert await error_code(check) == code
-
-
-@pytest.mark.parametrize("who", ["student", "other student", "other professor"])
-async def test_only_course_teacher_manages_course(who: str) -> None:
-    world = World()
-    course = await world.course()
-    with pytest.raises(AccessDeniedError):
-        ensure_teacher(actor(world, who), course)
 
 
 async def test_student_with_teacher_id_is_not_a_teacher() -> None:

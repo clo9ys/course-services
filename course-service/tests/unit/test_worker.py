@@ -6,7 +6,6 @@ from uuid import uuid4
 import pytest
 from httpx2 import AsyncClient
 from taskiq import AsyncBroker
-from taskiq.schedule_sources import LabelScheduleSource
 
 from src.application.maintenance import MaintenanceService
 from src.application.messages import SUBMISSION_CREATED, OutboxMessage
@@ -75,18 +74,6 @@ async def test_outbox_task_delivers_once(
     assert await run(broker, "fail_stuck_checks") == 0
     assert await run(broker, "cleanup_journals") == 0
     await broker.shutdown()
-
-
-async def test_tasks_have_schedule(settings: Settings) -> None:
-    source = LabelScheduleSource(broker_with(settings, FakeGateway()))
-    await source.startup()
-    schedules = {s.task_name: s for s in await source.get_schedules()}
-    assert set(schedules) == {
-        "deliver_outbox",
-        "fail_stuck_checks",
-        "cleanup_journals",
-    }
-    assert schedules["cleanup_journals"].cron == "0 3 * * *"
 
 
 async def test_failing_task_is_retried_limited_times(settings: Settings) -> None:

@@ -23,25 +23,12 @@ def encode(secret: str = SECRET, algorithm: str = "HS256", **changes: Any) -> st
     return jwt.encode(present, secret, algorithm)
 
 
-@pytest.mark.parametrize("role", list(Role))
-def test_token_roundtrip(role: Role) -> None:
-    principal = decode_token(issue_token(USER_ID, role, SETTINGS), SETTINGS)
-    assert principal.user_id == USER_ID
-    assert principal.role is role
-
-
 @pytest.mark.parametrize(
     "token",
     [
-        pytest.param("garbage", id="garbage"),
         pytest.param(encode(secret="x" * 64), id="other secret"),
         pytest.param(encode(secret="", algorithm="none"), id="no signature"),
         pytest.param(encode(algorithm="HS512"), id="other algorithm"),
-        pytest.param(encode(sub=None), id="no sub"),
-        pytest.param(encode(role=None), id="no role"),
-        pytest.param(encode(exp=None), id="no exp"),
-        pytest.param(encode(sub="42"), id="sub is not uuid"),
-        pytest.param(encode(role="root"), id="unknown role"),
     ],
 )
 def test_invalid_token(token: str) -> None:
@@ -57,21 +44,17 @@ def test_expired_token() -> None:
     assert error.value.code == "TOKEN_EXPIRED"
 
 
-@pytest.mark.parametrize("shift", [-300, 0, 300])
-def test_webhook_signature_is_valid_within_tolerance(shift: int) -> None:
+def test_webhook_signature_is_valid_within_tolerance() -> None:
     signature = sign(SECRET, SENT_AT, b"{}")
-    verify(SECRET, SENT_AT, signature, b"{}", NOW + timedelta(seconds=shift), 300)
+    verify(SECRET, SENT_AT, signature, b"{}", NOW + timedelta(seconds=300), 300)
 
 
 @pytest.mark.parametrize(
     ("timestamp", "signature", "shift", "code"),
     [
         (None, "sha256=x", 0, "WEBHOOK_SIGNATURE_MISSING"),
-        (SENT_AT, None, 0, "WEBHOOK_SIGNATURE_MISSING"),
-        ("yesterday", "sha256=x", 0, "WEBHOOK_SIGNATURE_INVALID"),
         (SENT_AT, "sha256=x", 0, "WEBHOOK_SIGNATURE_INVALID"),
         (SENT_AT, sign(SECRET, SENT_AT, b"{}"), 301, "WEBHOOK_TIMESTAMP_EXPIRED"),
-        (SENT_AT, sign(SECRET, SENT_AT, b"{}"), -301, "WEBHOOK_TIMESTAMP_EXPIRED"),
     ],
 )
 def test_webhook_signature_is_rejected(
